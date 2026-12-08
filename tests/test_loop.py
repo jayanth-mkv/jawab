@@ -93,6 +93,72 @@ async def test_callback_offered_when_caller_hung_up(client):
         events.unsubscribe(q)
 
 
+@pytest.mark.anyio
+async def test_callback_speaks_the_language_the_caller_chose(client):
+    from types import SimpleNamespace
+
+    from app.agent import instruction, report_unanswered_question
+    from app.main import callback_state
+
+    ctx = SimpleNamespace(state={"call_id": "call-en"})
+    res = await report_unanswered_question("Do you sell pasta?", "Do you have pasta?", True, ctx,
+                                           caller_language="English")
+    gap = await store.get_gap(res["gap_id"])
+    assert gap["caller_language"] == "English"
+    state = callback_state(gap, {"answer": "No, we don't sell pasta."})
+    assert state["callback_language"] == "English"
+    text = instruction(SimpleNamespace(state={"mode": "callback", **state}))
+    assert "Speak English from your very first word" in text
+    # A gap without a recorded language keeps the old Hinglish default.
+    assert callback_state(make_gap(), None)["callback_language"] == "Hindi mixed with English"
+
+
+def test_transcript_merges_streamed_chunks_into_lines():
+    t = events.Transcript()
+    t.add("caller", "Do you have ", False)
+    t.add("caller", "pasta?", False)
+    t.add("caller", "Do you have pasta?", True)       # the final repeats the whole utterance
+    t.add("agent", "I'll check with ", False)
+    t.add("agent", "Ritu ji.", False)
+    t.end_turn()                                       # turn ends without a final: keep the chunks
+    t.add("agent", "I'll check with Ritu ji.", True)   # a late duplicate final is dropped
+    t.said("caller", "Okay, thanks")
+    assert t.recent() == [{"who": "caller", "text": "Do you have pasta?"},
+                          {"who": "agent", "text": "I'll check with Ritu ji."},
+                          {"who": "caller", "text": "Okay, thanks"}]
+    assert len(t.recent(2)) == 2
+
+
+@pytest.mark.anyio
+async def test_gap_carries_context_and_the_call_so_far(client):
+    from types import SimpleNamespace
+
+    from app.agent import report_unanswered_question
+
+    t = events.open_call_transcript("call-ctx")
+    try:
+        t.said("caller", "I need pasta for my son's birthday tonight.")
+        ctx = SimpleNamespace(state={"call_id": "call-ctx"})
+        res = await report_unanswered_question("Do you sell pasta?", "Do you have pasta?", True, ctx,
+                                               caller_language="English", context="Birthday party tonight.")
+        gap = await store.get_gap(res["gap_id"])
+        assert gap["context"] == "Birthday party tonight."
+        assert gap["transcript"] == [{"who": "caller", "text": "I need pasta for my son's birthday tonight."}]
+        assert client.get("/api/state").json()["gaps"][0]["context"] == "Birthday party tonight."
+    finally:
+        events.close_call_transcript("call-ctx")
+    assert events.call_transcript("call-ctx") == []
+
+
+def test_pages_and_assets_are_revalidated(client):
+    # A deploy must reach browsers at once: no stale stylesheet inside the /try iframes.
+    for path in ("/try", "/call?embed=1", "/static/style.css"):
+        r = client.get(path)
+        assert r.status_code == 200 and r.headers["cache-control"] == "no-cache", path
+    etag = client.get("/static/style.css").headers["etag"]
+    assert client.get("/static/style.css", headers={"if-none-match": etag}).status_code == 304
+
+
 def test_access_code_gates_api(monkeypatch, client):
     from app import config
     monkeypatch.setattr(config, "ACCESS_CODE", "secret")

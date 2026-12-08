@@ -38,7 +38,20 @@ session_service = InMemorySessionService()
 runner = Runner(app_name=APP_NAME, agent=root_agent, session_service=session_service)
 
 app = FastAPI(title="Jawab")
-app.mount("/static", StaticFiles(directory=WEB / "static"), name="static")
+
+# Pages and their CSS/JS change with every deploy. Without this, browsers reuse a cached copy for hours
+# (the /try iframes especially), so a fix can be live yet unseen. Unchanged files still come back as a cheap 304.
+REVALIDATE = {"Cache-Control": "no-cache"}
+
+
+class RevalidatedStaticFiles(StaticFiles):
+    async def get_response(self, path: str, scope: Any) -> Any:
+        response = await super().get_response(path, scope)
+        response.headers.update(REVALIDATE)
+        return response
+
+
+app.mount("/static", RevalidatedStaticFiles(directory=WEB / "static"), name="static")
 
 
 @app.on_event("startup")
@@ -61,14 +74,14 @@ def code_of(request: Request) -> str | None:
 for _page in ("try", "call", "owner", "dashboard", "demo"):
     def _make(page: str):
         async def _serve() -> FileResponse:
-            return FileResponse(WEB / f"{page}.html")
+            return FileResponse(WEB / f"{page}.html", headers=REVALIDATE)
         return _serve
     app.get(f"/{_page}", include_in_schema=False)(_make(_page))
 
 
 @app.get("/", include_in_schema=False)
 async def index() -> FileResponse:
-    return FileResponse(WEB / "index.html")
+    return FileResponse(WEB / "index.html", headers=REVALIDATE)
 
 
 @app.get("/health", include_in_schema=False)
@@ -320,6 +333,15 @@ async def probe(gap_id: str, request: Request) -> dict:
 
 # ---------------------------------------------------------------- live voice
 
+def callback_state(gap: dict, fact: dict | None) -> dict:
+    """What the agent needs to call a customer back, in the language they chose on the first call."""
+    return {
+        "callback_question": gap.get("caller_words") or gap["question"],
+        "callback_answer": fact["answer"] if fact else "",
+        "callback_language": gap.get("caller_language") or "Hindi mixed with English",
+    }
+
+
 @app.websocket("/ws/call")
 async def call(ws: WebSocket) -> None:
     """Browser <-> Gemini Live bridge. Binary frames: PCM16 audio. Text frames: JSON control/events."""
@@ -336,9 +358,7 @@ async def call(ws: WebSocket) -> None:
     state: dict[str, Any] = {"call_id": call_id, "mode": mode, "facts_text": format_facts(facts)}
     callback_gap = None
     if mode == "callback" and (callback_gap := await store.get_gap(params.get("gap", ""))):
-        fact = await store.get_fact(callback_gap.get("fact_id") or "")
-        state.update(callback_question=callback_gap.get("caller_words") or callback_gap["question"],
-                     callback_answer=fact["answer"] if fact else "", callback_language="Hindi mixed with English")
+        state.update(callback_state(callback_gap, await store.get_fact(callback_gap.get("fact_id") or "")))
     session = await session_service.create_session(app_name=APP_NAME, user_id=f"caller-{call_id}", state=state)
 
     lrq = LiveRequestQueue()
@@ -352,6 +372,7 @@ async def call(ws: WebSocket) -> None:
         output_audio_transcription=types.AudioTranscriptionConfig(),
     )
     inbox = events.open_call_inbox(call_id)
+    transcript = events.open_call_transcript(call_id)  # attached to any gap reported on this call
     started = time.perf_counter()
     first_audio_ms: list[float] = []
     await ws.send_text(json.dumps({"type": "session", "call_id": call_id, "mode": mode}))
@@ -379,6 +400,7 @@ async def call(ws: WebSocket) -> None:
                 if ctrl.get("type") == "hangup":
                     return
                 if ctrl.get("type") == "text":
+                    transcript.said("caller", ctrl["text"])
                     lrq.send_content(types.Content(role="user", parts=[types.Part(text=ctrl["text"])]))
 
     ending = asyncio.Event()  # set when the agent calls end_call
@@ -393,9 +415,11 @@ async def call(ws: WebSocket) -> None:
                                            live_request_queue=lrq, run_config=run_config):
             if event.input_transcription and event.input_transcription.text:
                 user_turn_at = user_turn_at or time.perf_counter()
+                transcript.add("caller", event.input_transcription.text, bool(event.input_transcription.finished))
                 await ws.send_text(json.dumps({"type": "caller_text", "text": event.input_transcription.text,
                                                "final": bool(event.input_transcription.finished)}))
             if event.output_transcription and event.output_transcription.text:
+                transcript.add("agent", event.output_transcription.text, bool(event.output_transcription.finished))
                 await ws.send_text(json.dumps({"type": "agent_text", "text": event.output_transcription.text,
                                                "final": bool(event.output_transcription.finished)}))
             if event.content and event.content.parts:
@@ -412,8 +436,10 @@ async def call(ws: WebSocket) -> None:
                     end_reason = (fc.args or {}).get("reason", "")
                     ending.set()
             if event.interrupted:
+                transcript.end_turn()
                 await ws.send_text(json.dumps({"type": "interrupted"}))
             if event.turn_complete:
+                transcript.end_turn()
                 user_turn_at = None
                 await ws.send_text(json.dumps({"type": "turn_complete"}))
                 if ending.is_set():  # goodbye has been fully generated: hang up
@@ -425,7 +451,8 @@ async def call(ws: WebSocket) -> None:
             item = await inbox.get()
             f = item["fact"]
             lrq.send_content(types.Content(role="user", parts=[types.Part(
-                text=f"[OWNER_ANSWER] Question: {f['question']} Answer from Ritu ji: {f['answer']} Tell the caller now.")]))
+                text=f"[OWNER_ANSWER] Question: {f['question']} Answer from Ritu ji: {f['answer']} "
+                     "Tell the caller now, in the language you are using with them.")]))
             await ws.send_text(json.dumps({"type": "owner_answer", "fact": f}))
 
     async def end_watchdog() -> None:
@@ -449,6 +476,7 @@ async def call(ws: WebSocket) -> None:
             t.cancel()
         lrq.close()
         events.close_call_inbox(call_id)
+        events.close_call_transcript(call_id)
         events.publish("call", call_id=call_id, status="ended",
                        seconds=round(time.perf_counter() - started),
                        median_first_audio_ms=round(statistics.median(first_audio_ms)) if first_audio_ms else None)

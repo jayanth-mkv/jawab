@@ -51,15 +51,28 @@ function render() {
   document.getElementById("done").innerHTML = done.length ? `<div class="list">${done.map(doneCard).join("")}</div>` : `<p class="muted none">Nothing yet.</p>`;
   const n = (id, v, hot) => { const el = document.getElementById(id); el.textContent = v; el.classList.toggle("hot", !!hot && v > 0); };
   n("nOpen", open.length, true); n("nPub", pub.length); n("nDone", done.length); n("nFacts", data.facts.length);
+  document.querySelectorAll("details.convo[open] .lines").forEach((l) => { l.scrollTop = l.scrollHeight; });
   document.getElementById("facts").innerHTML = data.facts.length ? `<div class="list facts">${data.facts.map((f) => `<div class="item"><div class="item-body"><b>${esc(f.question)}</b><span>${esc(f.answer)}</span></div>${f.published ? `<span class="pill p-green">On website</span>` : ""}</div>`).join("")}</div>` : `<p class="muted none">Nothing yet.</p>`;
+}
+
+// What the customer is after: their language, Jawab's one-line summary, and the call up to the question.
+const openConvos = new Set();
+const langOf = (g) => (g.caller_language || "").replace(/hindi[- ]english( mix)?|hinglish/i, "Hinglish");
+function contextOf(g) {
+  const lines = g.transcript || [];
+  return (g.context ? `<div class="gap-ctx"><b>What they’re planning</b>${esc(g.context)}</div>` : "")
+    + (lines.length ? `<details class="convo" data-convo="${g.id}" ${openConvos.has(g.id) ? "open" : ""}>
+      <summary>Conversation so far <span>· ${lines.length} line${lines.length === 1 ? "" : "s"}</span></summary>
+      <div class="lines">${lines.map((l) => `<div class="ln ${l.who === "caller" ? "caller" : "agent"}">${esc(l.text)}</div>`).join("")}</div></details>` : "");
 }
 
 function openCard(g) {
   const d = g.draft;
   return `<div class="gap ${freshIds.has(g.id) ? "fresh" : ""}" id="g-${g.id}">
-    <div class="gap-head"><span class="pill p-red"><i class="blink"></i>Customer waiting · ${ago(g.created_at)}</span>${g.callback_consent ? '<span class="pill p-green">Callback OK</span>' : ""}</div>
+    <div class="gap-head"><span class="pill p-red"><i class="blink"></i>Customer waiting · ${ago(g.created_at)}</span>${g.callback_consent ? '<span class="pill p-green">Callback OK</span>' : ""}${langOf(g) ? `<span class="pill p-lang">Speaks ${esc(langOf(g))}</span>` : ""}</div>
     <p class="q">${esc(g.question)}</p>
     <p class="cw">“${esc(g.caller_words)}”</p>
+    ${contextOf(g)}
     <div class="answerbar" id="ab-${g.id}">
       <form class="typeans" data-type="${g.id}">
         <input type="text" name="t" placeholder="Type an answer or tap the mic" autocomplete="off">
@@ -122,6 +135,13 @@ document.addEventListener("click", async (e) => {
   }
   if (t.dataset.publish) { t.disabled = true; t.textContent = "Publishing…"; await api(`/api/facts/${t.dataset.publish}/publish`, { method: "POST" }); load(); }
 });
+
+// Keep a conversation open across re-renders, and open it at the newest line.
+document.addEventListener("toggle", (e) => {
+  const c = e.target; if (!c.matches || !c.matches("details.convo")) return;
+  if (c.open) { openConvos.add(c.dataset.convo); const l = c.querySelector(".lines"); l.scrollTop = l.scrollHeight; }
+  else openConvos.delete(c.dataset.convo);
+}, true);
 
 document.addEventListener("submit", async (e) => {
   const f = e.target.closest("form[data-type]"); if (!f) return;

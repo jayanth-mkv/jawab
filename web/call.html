@@ -86,7 +86,10 @@ tick(); setInterval(tick, 15000);
 // Partial transcripts stream in as chunks; the final event repeats the whole utterance,
 // so it replaces the bubble instead of being appended.
 const live = { caller: null, agent: null };
+// Follow new lines only when already at the bottom, so scrolling up to reread isn't yanked back.
+const atEnd = () => feed.scrollHeight - feed.scrollTop - feed.clientHeight < 48;
 function say(cls, text, final) {
+  const follow = atEnd();
   let b = live[cls];
   if (!b && final) {
     // A final with no open bubble: skip it if it repeats the last bubble of this speaker.
@@ -96,9 +99,9 @@ function say(cls, text, final) {
   if (!b) { b = document.createElement("div"); b.className = "bub " + cls; feed.appendChild(b); live[cls] = b; }
   b.textContent = final ? text : b.textContent + text;
   if (final) live[cls] = null;
-  feed.scrollTop = feed.scrollHeight;
+  if (follow) feed.scrollTop = feed.scrollHeight;
 }
-function sys(text, ok) { const d = document.createElement("div"); d.className = "bub sys" + (ok ? " ok" : ""); d.textContent = text; feed.appendChild(d); feed.scrollTop = feed.scrollHeight; }
+function sys(text, ok) { const follow = atEnd(); const d = document.createElement("div"); d.className = "bub sys" + (ok ? " ok" : ""); d.textContent = text; feed.appendChild(d); if (follow) feed.scrollTop = feed.scrollHeight; }
 function endTurn() { live.caller = null; live.agent = null; }
 
 async function startAudio() {
@@ -196,7 +199,7 @@ $("endBtn").onclick = () => hangup();
 
 // Suggested questions: sent as text so they work in a noisy room or without a microphone.
 let queued = null;
-function sendText(t) { ws.send(JSON.stringify({ type: "text", text: t })); say("caller", t, true); endTurn(); }
+function sendText(t) { ws.send(JSON.stringify({ type: "text", text: t })); say("caller", t, true); endTurn(); feed.scrollTop = feed.scrollHeight; }
 function flushQueued() { if (queued && ws && ws.readyState === 1) { const t = queued; queued = null; sendText(t); } }
 document.getElementById("chips").addEventListener("click", (e) => {
   const c = e.target.closest("[data-ask]"); if (!c) return;
