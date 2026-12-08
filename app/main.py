@@ -24,7 +24,7 @@ from google.genai import types
 from pydantic import BaseModel
 
 from app import config, events
-from app.agent import format_facts, root_agent
+from app.agent import PromiseWatch, format_facts, root_agent
 from app.business import PROFILE, seed
 from app.intelligence import extract_fact, probe_ai_answer
 from app.store import advance, new_id, now, store
@@ -197,6 +197,7 @@ async def owner_voice(gap_id: str, request: Request, audio: UploadFile = File(..
         raise HTTPException(413, "voice note too long")
     mime = (audio.content_type or "audio/webm").split(";")[0]
     fact, seconds = await extract_fact(data, mime, gap["question"], gap.get("caller_words", ""))
+    gap = await store.get_gap(gap_id) or gap  # re-read: the caller context may have landed meanwhile
     gap["draft"] = {**fact.model_dump(), "extract_seconds": round(seconds, 2)}
     await store.put_gap(gap)
     events.publish("gap", gap=gap)
@@ -218,6 +219,7 @@ async def owner_text(gap_id: str, body: TextAnswer, request: Request) -> dict:
     if not text:
         raise HTTPException(400, "answer is empty")
     fact, seconds = await extract_fact(None, "", gap["question"], gap.get("caller_words", ""), text=text)
+    gap = await store.get_gap(gap_id) or gap  # re-read: the caller context may have landed meanwhile
     gap["draft"] = {**fact.model_dump(), "extract_seconds": round(seconds, 2), "typed": True}
     await store.put_gap(gap)
     events.publish("gap", gap=gap)
@@ -333,6 +335,10 @@ async def probe(gap_id: str, request: Request) -> dict:
 
 # ---------------------------------------------------------------- live voice
 
+# Transcription placeholders, not words anyone said.
+NOT_SPEECH = {"<no speech detected>", "...", "…"}
+
+
 def callback_state(gap: dict, fact: dict | None) -> dict:
     """What the agent needs to call a customer back, in the language they chose on the first call."""
     return {
@@ -408,11 +414,16 @@ async def call(ws: WebSocket) -> None:
     async def hang_up_for_agent(reason: str) -> None:
         await ws.send_text(json.dumps({"type": "agent_hangup", "reason": reason}))
 
+    promises = PromiseWatch()  # a promise to check with Ritu ji must come with a reported question
+
     async def downstream() -> None:
         user_turn_at: float | None = None
         end_reason = ""
         async for event in runner.run_live(user_id=session.user_id, session_id=session.id,
                                            live_request_queue=lrq, run_config=run_config):
+            for tr in (event.input_transcription, event.output_transcription):
+                if tr and tr.text and tr.text.strip() in NOT_SPEECH:
+                    tr.text = ""  # e.g. the silent turn after a tool call: not a line for the screen
             if event.input_transcription and event.input_transcription.text:
                 user_turn_at = user_turn_at or time.perf_counter()
                 transcript.add("caller", event.input_transcription.text, bool(event.input_transcription.finished))
@@ -420,6 +431,7 @@ async def call(ws: WebSocket) -> None:
                                                "final": bool(event.input_transcription.finished)}))
             if event.output_transcription and event.output_transcription.text:
                 transcript.add("agent", event.output_transcription.text, bool(event.output_transcription.finished))
+                promises.agent_said(event.output_transcription.text)
                 await ws.send_text(json.dumps({"type": "agent_text", "text": event.output_transcription.text,
                                                "final": bool(event.output_transcription.finished)}))
             if event.content and event.content.parts:
@@ -432,6 +444,8 @@ async def call(ws: WebSocket) -> None:
                         await ws.send_bytes(part.inline_data.data)
             for fc in event.get_function_calls() or []:
                 await ws.send_text(json.dumps({"type": "tool", "name": fc.name, "args": fc.args}))
+                if fc.name == "report_unanswered_question":
+                    promises.report()
                 if fc.name == "end_call":
                     end_reason = (fc.args or {}).get("reason", "")
                     ending.set()
@@ -445,11 +459,16 @@ async def call(ws: WebSocket) -> None:
                 if ending.is_set():  # goodbye has been fully generated: hang up
                     await hang_up_for_agent(end_reason)
                     return
+                if promises.turn_complete():
+                    log.info("call %s: callback promised without a report; nudging the agent", call_id)
+                    lrq.send_content(types.Content(role="user", parts=[types.Part(text=PromiseWatch.NUDGE)]))
+                    await ws.send_text(json.dumps({"type": "nudge", "reason": "promise_without_report"}))
 
     async def owner_answers() -> None:
         while True:
             item = await inbox.get()
             f = item["fact"]
+            promises.owner_answer()
             lrq.send_content(types.Content(role="user", parts=[types.Part(
                 text=f"[OWNER_ANSWER] Question: {f['question']} Answer from Ritu ji: {f['answer']} "
                      "Tell the caller now, in the language you are using with them.")]))

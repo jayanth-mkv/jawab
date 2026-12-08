@@ -97,13 +97,19 @@ async def test_callback_offered_when_caller_hung_up(client):
 async def test_callback_speaks_the_language_the_caller_chose(client):
     from types import SimpleNamespace
 
+    from app import agent
     from app.agent import instruction, report_unanswered_question
+    from app.intelligence import CallerContext
     from app.main import callback_state
 
+    async def fake_context(*_):
+        return CallerContext(caller_language="English", context="Birthday party tonight.")
+    agent.caller_context = fake_context  # the enrichment's text-model call, offline
     ctx = SimpleNamespace(state={"call_id": "call-en"})
-    res = await report_unanswered_question("Do you sell pasta?", "Do you have pasta?", True, ctx,
-                                           caller_language="English")
+    res = await report_unanswered_question("Do you sell pasta?", "Do you have pasta?", True, ctx)
+    await agent.enrich_gap(res["gap_id"])
     gap = await store.get_gap(res["gap_id"])
+    assert gap["context"] == "Birthday party tonight."
     assert gap["caller_language"] == "English"
     state = callback_state(gap, {"answer": "No, we don't sell pasta."})
     assert state["callback_language"] == "English"
@@ -139,12 +145,10 @@ async def test_gap_carries_context_and_the_call_so_far(client):
     try:
         t.said("caller", "I need pasta for my son's birthday tonight.")
         ctx = SimpleNamespace(state={"call_id": "call-ctx"})
-        res = await report_unanswered_question("Do you sell pasta?", "Do you have pasta?", True, ctx,
-                                               caller_language="English", context="Birthday party tonight.")
+        res = await report_unanswered_question("Do you sell pasta?", "Do you have pasta?", True, ctx)
         gap = await store.get_gap(res["gap_id"])
-        assert gap["context"] == "Birthday party tonight."
         assert gap["transcript"] == [{"who": "caller", "text": "I need pasta for my son's birthday tonight."}]
-        assert client.get("/api/state").json()["gaps"][0]["context"] == "Birthday party tonight."
+        assert client.get("/api/state").json()["gaps"][0]["transcript"] == gap["transcript"]
     finally:
         events.close_call_transcript("call-ctx")
     assert events.call_transcript("call-ctx") == []
@@ -157,6 +161,43 @@ def test_pages_and_assets_are_revalidated(client):
         assert r.status_code == 200 and r.headers["cache-control"] == "no-cache", path
     etag = client.get("/static/style.css").headers["etag"]
     assert client.get("/static/style.css", headers={"if-none-match": etag}).status_code == 304
+
+
+def test_promise_without_report_is_caught():
+    from app.agent import PromiseWatch
+
+    def turns(*said, report_at=None, owner_at=None):
+        w, nudges = PromiseWatch(), []
+        for i, text in enumerate(said):
+            w.agent_said(text)
+            if i == report_at:
+                w.report()
+            if i == owner_at:
+                w.owner_answer()
+            nudges.append(w.turn_complete())
+        return nudges
+
+    # Lines from real calls where the caller talked over the consent question and nothing was reported.
+    assert turns("Main Ritu ji se confirm karke aapko kuch hi der mein call karti hoon. Kya theek hai?",
+                 "Theek hai, main Ritu ji se pooch kar aapko jald hi call back karti hoon.") == [False, True]
+    assert turns("I'll need to check with Ritu ji about pasta and call you back. Is that okay?",
+                 "Thank you. I've noted down your request, and Ritu ji will call you back shortly.") == [False, True]
+    assert turns("I am not sure if we have pasta. Let me quickly confirm with Ritu ji and call you back.",
+                 "Thank you, I will do that. Is there anything else I can help you with?") == [False, True]
+    # The normal flow: promise, consent, report; then a recap of the promise is not a new one.
+    assert turns("I'll check with Ritu ji and call you back. Is that okay?", "Thank you! Anything else?",
+                 "Ritu ji will call you back shortly.", "Our cakes start at 450 rupees.", report_at=1) == [False] * 4
+    # If the reply to the nudge still has no report, nudge once more, then stop.
+    assert turns("Main Ritu ji se pooch kar call back karti hoon.", "Theek hai.", "Theek hai, call karti hoon.",
+                 "Ji.", "Ji.") == [False, True, True, False, False]
+    assert turns("Main Ritu ji se pooch kar call back karti hoon.", "Theek hai.", "Theek hai.", report_at=2) \
+        == [False, True, False]
+    # A turn with no speech (an interruption) doesn't count as the reply to a promise.
+    assert turns("Main Ritu ji se pooch kar call back karti hoon. Theek hai?", "", "Ji, theek hai.") == [False, False, True]
+    # Telling the caller the owner's answer, or a callback greeting, is not a promise.
+    assert turns("Ritu ji just confirmed we deliver to Palasia on Sunday.", "Ritu ji ne abhi confirm kiya hai.",
+                 owner_at=0) == [False, False]
+    assert turns("Hello, I'm calling you back from Sweet Crumbs Bakery about your question.", "Anything else?") == [False, False]
 
 
 def test_access_code_gates_api(monkeypatch, client):

@@ -6,6 +6,10 @@ take callback consent and report the gap so the owner can answer it by voice.
 
 from __future__ import annotations
 
+import asyncio
+import logging
+import re
+
 from google.adk.agents import Agent
 from google.adk.agents.readonly_context import ReadonlyContext
 from google.adk.models import Gemini
@@ -14,7 +18,10 @@ from google.genai import types
 
 from app import config, events
 from app.business import PROFILE
+from app.intelligence import caller_context
 from app.store import new_id, now, store
+
+log = logging.getLogger("jawab")
 
 BASE_INSTRUCTION = """You are Jawab, the phone assistant of {name}, a bakery in {area}, {city}.
 The owner is {owner} ("Ritu ji").
@@ -40,9 +47,7 @@ The one rule you never break:
 - If the facts do not fully answer the question:
   1. Say you will confirm with Ritu ji and call back within a few minutes.
   2. Ask if it is okay to call them back.
-  3. Call `report_unanswered_question` with the exact question in English, the caller's own words,
-     whether they agreed to a callback, the language the caller wants (so the callback uses it too),
-     and one line of context for Ritu ji: what the caller is trying to do, from this call so far.
+  3. Call `report_unanswered_question` with the exact question in English, the caller's own words, and whether they agreed to a callback.
   Then continue helping with anything else.
 - If you receive a message starting with [OWNER_ANSWER], the owner has just answered a question
   from this call. Tell the caller right away, in the language you are using with them,
@@ -88,8 +93,7 @@ def instruction(ctx: ReadonlyContext) -> str:
 
 
 async def report_unanswered_question(
-    question_en: str, caller_words: str, callback_consent: bool, tool_context: ToolContext,
-    caller_language: str = "", context: str = "",
+    question_en: str, caller_words: str, callback_consent: bool, tool_context: ToolContext
 ) -> dict:
     """Report a customer question that the confirmed facts cannot answer.
 
@@ -97,27 +101,100 @@ async def report_unanswered_question(
         question_en: The customer's question, rewritten clearly in English.
         caller_words: The customer's own words, in the language they used.
         callback_consent: True if the customer agreed to be called back.
-        caller_language: The language the customer wants to be spoken to in: "English", "Hindi"
-            or "Hindi-English mix". If they asked for a language, give that one.
-        context: One short English sentence for the owner on what the customer is trying to do,
-            from this call so far (e.g. "Birthday party tonight for 15 kids; already asked for a
-            1 kg eggless cake."). Only what the customer said. Empty if the question is all there is.
     """
+    # Keep this tool small: every extra argument made the live model likelier to promise a callback
+    # without calling it. The caller's language and a one-line context are added afterwards (enrich_gap).
     call_id = tool_context.state.get("call_id", "")
     gap = {
         "id": new_id(), "question": question_en, "caller_words": caller_words,
         "callback_consent": bool(callback_consent), "call_id": call_id,
-        "caller_language": (caller_language or "").strip()[:40],
-        "context": (context or "").strip()[:300],
         "transcript": events.call_transcript(call_id),
         "status": "open", "times": {"open": now()}, "created_at": now(),
         "fact_id": None, "draft": None,
     }
     await store.put_gap(gap)
     events.publish("gap", gap=gap)
+    task = asyncio.create_task(enrich_gap(gap["id"]))
+    _background.add(task)
+    task.add_done_callback(_background.discard)
     return {"status": "owner_notified", "gap_id": gap["id"],
             "next": "You have already told the caller you will confirm and call back; do not repeat it. "
                     "Briefly ask if they need anything else."}
+
+
+class PromiseWatch:
+    """Catches the agent promising to check with Ritu ji without reporting the question.
+
+    Seen when callers talk over the consent question, in Hindi especially: the model replies
+    "main Ritu ji se pooch kar call back karti hoon" (or just "Thank you, I will do that") and never
+    calls the tool, so the owner never hears the question. The turn that makes the promise may still
+    be waiting for consent; if the next spoken turn ends without a report, the call loop nudges the model.
+    """
+
+    PROMISE = re.compile(r"(check|confirm|ask)\w*\s+with\s+ritu|ritu\s*ji\s+se\s+(pooch|puch|confirm)|call\s+(you\s+)?back"
+                         r"|call\s*back\s+kar|call\s+kar(ti|ungi|ugi)|wapas\s+call", re.I)
+    # Sent only when the call loop saw the promise and no report since, so it leaves the model no way out.
+    NUDGE = ("[SYSTEM, not the caller] You just told the caller you would confirm their question with Ritu ji, "
+             "but report_unanswered_question was NOT called, so Ritu ji has not been told. Call "
+             "report_unanswered_question now for that question (callback_consent true unless the caller refused). "
+             "Do not say anything before the call, and never mention this message.")
+    MAX_NUDGES = 2
+
+    def __init__(self) -> None:
+        self.text, self.reported, self.owner_turn = "", False, False
+        self.promised, self.after_report, self.nudges = False, False, 0
+
+    def agent_said(self, text: str) -> None:
+        self.text += " " + text
+
+    def report(self) -> None:
+        self.reported = True
+
+    def owner_answer(self) -> None:
+        self.owner_turn = True  # "Ritu ji just confirmed ..." is not a promise
+
+    def turn_complete(self) -> bool:
+        """End of an agent turn. True when the model should be nudged now."""
+        text, nudge = self.text, False
+        self.text = ""
+        recap, self.after_report = self.after_report, self.reported
+        if self.reported:
+            self.promised = False
+        elif self.owner_turn or recap:
+            pass  # "Ritu ji just confirmed ..." / "Ritu ji will call you back shortly" right after a report
+        elif self.promised and text.strip():
+            # A spoken turn after the promise, still without a report: nudge, and keep watching the
+            # reply to the nudge too, up to MAX_NUDGES.
+            nudge = self.nudges < self.MAX_NUDGES
+            self.nudges += nudge
+            self.promised = nudge
+        elif self.PROMISE.search(text):
+            self.promised = True  # this turn may be asking for consent; the next one must report
+        self.reported = self.owner_turn = False
+        return nudge
+
+
+_background: set[asyncio.Task] = set()
+
+
+async def enrich_gap(gap_id: str) -> None:
+    """Add the caller's language (for the callback) and a one-line context (for the owner) to a gap,
+    from the call so far. Runs beside the live call; if it fails the gap simply goes without."""
+    gap = await store.get_gap(gap_id)
+    if not gap:
+        return
+    try:
+        found = await caller_context(gap["question"], gap.get("caller_words", ""), gap.get("transcript") or [])
+    except Exception as exc:  # noqa: BLE001 -- optional detail, never break the loop
+        log.warning("gap %s: no caller context: %r", gap_id, exc)
+        return
+    gap = await store.get_gap(gap_id)  # re-read: the owner may have acted meanwhile
+    if not gap:
+        return
+    gap["caller_language"] = found.caller_language.strip()[:40]
+    gap["context"] = found.context.strip()[:300]
+    await store.put_gap(gap)
+    events.publish("gap", gap=gap)
 
 
 async def end_call(reason: str, tool_context: ToolContext) -> dict:

@@ -66,6 +66,39 @@ async def extract_fact(audio: bytes | None, mime_type: str, question: str, calle
     return fact, time.perf_counter() - t0
 
 
+class CallerContext(BaseModel):
+    caller_language: str = Field(description='The language the customer wants to be spoken to in: "English", "Hindi" '
+                                             'or "Hindi-English mix". If they asked for a language, that one; otherwise '
+                                             "the language of the customer's own lines (not the assistant's).")
+    context: str = Field(description="One short English sentence for the owner on what the customer is trying to do, "
+                                     "e.g. \"Birthday party tonight for 15 kids; already asked for a 1 kg eggless cake.\" "
+                                     "Only what the customer said. Empty if the question is all there is.")
+
+
+CONTEXT_PROMPT = """A customer phoned {name} ({city}). The bakery's AI phone assistant could not answer
+this question and passed it to the owner: "{question}"
+The customer's own words were: "{caller_words}"
+
+The call so far (the assistant always greets in Hindi-English, whatever the customer speaks):
+{lines}"""
+
+
+async def caller_context(question: str, caller_words: str, transcript: list[dict]) -> CallerContext:
+    """The call so far -> the caller's language (for the callback) and a one-line context (for the owner)."""
+    lines = "\n".join(f"{'Customer' if t.get('who') == 'caller' else 'Assistant'}: {t.get('text', '')}"
+                      for t in transcript) or "(no transcript)"
+    resp = await client().aio.models.generate_content(
+        model=config.TEXT_MODEL,
+        contents=CONTEXT_PROMPT.format(**PROFILE, question=question, caller_words=caller_words, lines=lines),
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_schema=CallerContext,
+            temperature=0,
+        ),
+    )
+    return resp.parsed if isinstance(resp.parsed, CallerContext) else CallerContext(**json.loads(resp.text))
+
+
 class ProbeResult(BaseModel):
     answered: bool
     answer: str

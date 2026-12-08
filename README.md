@@ -85,6 +85,7 @@ and then closed with WebSocket code `4401`, so the page can ask for the code ins
 | Time to first audio on a live call | median **0.95 s**, p90 **1.04 s** |
 
 Reproduce with `bench/e2e.py` and `bench/grounding.py` (real Gemini Live calls through the public service); raw results in `bench/out/`.
+Before a deploy, `bench/call_check.py` places scripted calls (English and Hindi, polite and talking over the bakery) and, with `--ui`, drives `/try` in Edge, checking that every unanswered question reaches the owner with its language and context.
 
 ## Architecture
 
