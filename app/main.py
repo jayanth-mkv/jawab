@@ -27,7 +27,7 @@ from google.genai import types
 from pydantic import BaseModel
 
 from app import business, config, events
-from app.agent import PromiseWatch, format_facts, root_agent
+from app.agent import PromiseWatch, format_facts, in_background, resuggest_open, root_agent
 from app.announce import announcement
 from app.business import PROFILE, seed
 from app.intelligence import extract_fact, probe_ai_answer, to_hindi
@@ -409,6 +409,7 @@ async def owner_confirm(gap_id: str, body: ConfirmBody, request: Request) -> dic
     await store.put_gap(gap)
     events.publish("gap", gap=gap)
     events.publish("fact", fact=fact)
+    in_background(resuggest_open(gap_id))  # a similar waiting question can now use this answer
     if not delivered and gap.get("callback_consent", True):
         events.publish("callback_ready", gap_id=gap_id, call_id=gap.get("call_id", ""))
         if gap.get("caller_number") and plivo_ready():

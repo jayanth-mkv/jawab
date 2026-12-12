@@ -550,3 +550,34 @@ def test_fill_in_suggestion_cannot_be_sent_with_blanks(client, monkeypatch):
     r = client.post(f"/api/gaps/{gap2['id']}/confirm", json={"faq_question": "Q", "answer_en": "Yes. Sizes: 12x12 inches.",
                                                             "answer_hi": "हाँ। साइज़: [साइज़]।"})
     assert r.status_code == 200 and r.json()["fact"]["answer_hi"] == "हिंदी: Yes. Sizes: 12x12 inches."
+
+
+def test_confirming_an_answer_resuggests_similar_waiting_questions(client, monkeypatch):
+    import asyncio
+
+    from app import agent
+    from app.intelligence import Suggestion
+
+    async def fake_suggest(question, caller_words, context, facts):
+        hit = [i for i, f in enumerate(facts, 1) if "50 rupees in indore" in f["answer"].lower()]
+        if hit:
+            return Suggestion(coverage="full", answer_en="The courier charge is 50 rupees.", answer_hi="",
+                              faq_question=question, used=hit, missing="")
+        return Suggestion(coverage="starter", answer_en="The courier charge is [amount].", answer_hi="",
+                          faq_question=question, used=[], missing="amount")
+
+    monkeypatch.setattr(agent, "suggest_answer", fake_suggest)
+    first, second, started = make_gap(question="Courier charge in Indore?"), make_gap(question="How much to courier a sample?"), make_gap(question="Courier to Bhopal?")
+    started["draft"] = {"answer_en": "owner is typing", "suggested": False}
+    for g in (first, second, started):
+        g["suggestion"] = {"coverage": "starter", "answer_en": "The courier charge is [amount].", "answer_hi": "",
+                           "faq_question": g["question"], "missing": "", "fact_ids": [], "based_on": []}
+        asyncio.run(store.put_gap(g))
+    r = client.post(f"/api/gaps/{first['id']}/confirm", json={"faq_question": "Courier charge in Indore?",
+                                                             "answer_en": "The courier charge is 50 rupees in Indore.", "answer_hi": "x"})
+    assert r.status_code == 200
+    asyncio.run(agent.resuggest_open(first["id"]))  # what the confirm schedules in the background
+    s2 = asyncio.run(store.get_gap(second["id"]))["suggestion"]
+    assert s2["coverage"] == "full" and s2["based_on"] == ["Courier charge in Indore?"]
+    assert asyncio.run(store.get_gap(started["id"]))["suggestion"]["coverage"] == "starter"  # owner had started: left alone
+    assert client.post(f"/api/gaps/{second['id']}/suggestion", json={"send": True}).status_code == 200  # one tap now

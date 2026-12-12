@@ -293,18 +293,57 @@ async def enrich_gap(gap_id: str) -> None:
         gap["context"] = found.context.strip()[:300]
     if isinstance(sug, BaseException):
         log.warning("gap %s: no suggestion: %r", gap_id, sug)
-    elif sug.coverage in ("full", "partial", "general", "starter") and sug.answer_en.strip():
-        cites = sug.coverage in ("full", "partial")
-        used = [facts[i - 1] for i in sug.used if 0 < i <= len(facts)] if cites else []
-        if used or not cites:  # a facts answer must cite a confirmed fact
-            gap["suggestion"] = {
-                "coverage": sug.coverage, "answer_en": sug.answer_en.strip(), "answer_hi": sug.answer_hi.strip(),
-                "faq_question": sug.faq_question.strip() or gap["question"], "missing": sug.missing.strip(),
-                "fact_ids": [f["id"] for f in used], "based_on": [f["question"] for f in used],
-            }
+    else:
+        gap["suggestion"] = suggestion_of(sug, facts, gap) or gap.get("suggestion")
     gap["enriched"] = True  # the owner app stops showing "finding a suggestion"
     await store.put_gap(gap)
     events.publish("gap", gap=gap)
+
+
+def suggestion_of(sug, facts: list[dict], gap: dict) -> dict | None:
+    """The stored form of a model suggestion, or None if it is empty or a facts answer cites no fact."""
+    if sug.coverage not in ("full", "partial", "general", "starter") or not sug.answer_en.strip():
+        return None
+    cites = sug.coverage in ("full", "partial")
+    used = [facts[i - 1] for i in sug.used if 0 < i <= len(facts)] if cites else []
+    if cites and not used:  # a facts answer must cite a confirmed fact
+        return None
+    return {"coverage": sug.coverage, "answer_en": sug.answer_en.strip(), "answer_hi": sug.answer_hi.strip(),
+            "faq_question": sug.faq_question.strip() or gap["question"], "missing": sug.missing.strip(),
+            "fact_ids": [f["id"] for f in used], "based_on": [f["question"] for f in used]}
+
+
+BETTER = {"starter": 0, "general": 1, "partial": 2, "full": 3}
+
+
+async def resuggest_open(except_gap: str) -> None:
+    """The owner just confirmed an answer: redo the suggestion for every other waiting question the owner
+    hasn't started answering, so a similar question becomes a one-tap send from what they just said."""
+    facts = await store.list_facts()
+    for gap in await store.list_gaps():
+        if gap["id"] == except_gap or gap.get("status") != "open" or gap.get("draft"):
+            continue
+        try:
+            sug = await suggest_answer(gap["question"], gap.get("caller_words", ""), gap.get("context", ""), facts)
+        except Exception as exc:  # optional, never break the owner's confirm
+            log.warning("gap %s: no new suggestion: %r", gap["id"], exc)
+            continue
+        new = suggestion_of(sug, facts, gap)
+        fresh = await store.get_gap(gap["id"])  # the owner may have acted meanwhile
+        if not new or not fresh or fresh.get("status") != "open" or fresh.get("draft"):
+            continue
+        old = fresh.get("suggestion") or {}
+        if BETTER[new["coverage"]] < BETTER.get(old.get("coverage", "starter"), 0):
+            continue  # never swap a better suggestion for a worse one
+        fresh["suggestion"] = new
+        await store.put_gap(fresh)
+        events.publish("gap", gap=fresh)
+
+
+def in_background(coro) -> None:
+    task = asyncio.create_task(coro)
+    _background.add(task)
+    task.add_done_callback(_background.discard)
 
 
 async def end_call(reason: str, tool_context: ToolContext) -> dict:
