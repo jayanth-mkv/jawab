@@ -152,7 +152,7 @@ function suggestionBox(g) {
 function draftForm(g) {
   const d = g.draft;
   return `<div class="draft">
-    <div class="said"><span class="muted">You said</span> “${esc(d.transcript)}” <span class="muted">· ${d.extract_seconds}s</span></div>
+    <div class="said">${d.suggested ? `<span class="muted">${esc(d.transcript)}</span>` : `<span class="muted">You said</span> “${esc(d.transcript)}” <span class="muted">· ${d.extract_seconds}s</span>`}</div>
     ${d.answers_question ? "" : `<p class="pill p-amber" style="margin:8px 0 0">This may not answer the question — check before confirming.</p>`}
     <div class="fields">
       <label>FAQ question<input type="text" id="q-${g.id}" value="${esc(d.faq_question)}"></label>

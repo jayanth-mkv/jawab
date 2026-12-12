@@ -688,8 +688,8 @@ class Silence:
         if self.asks == 0 and quiet >= self.ASK:
             return self._ask("[SILENCE] The caller has said nothing for a while. Ask once, very briefly, if they are still there.")
         if self.asks and quiet >= self.END:
-            return self._goodbye("In one short sentence say you will call them back, say goodbye in their language, "
-                                 "then call end_call.")
+            return self._goodbye("In one short sentence say you could not hear them and they can call again any time, "
+                                 "say goodbye in their language, then call end_call. Do not promise a callback.")
         return ""
 
 
