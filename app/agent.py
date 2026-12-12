@@ -120,6 +120,7 @@ async def report_unanswered_question(
     gap = {
         "id": new_id(), "question": question_en, "caller_words": caller_words,
         "callback_consent": bool(callback_consent), "call_id": call_id,
+        "caller_number": tool_context.state.get("caller_number", ""),  # set on phone calls (caller ID)
         "transcript": events.call_transcript(call_id),
         "status": "open", "times": {"open": now()}, "created_at": now(),
         "fact_id": None, "draft": None,

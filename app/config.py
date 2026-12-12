@@ -22,6 +22,10 @@ BUSINESS_ID = os.environ.get("BUSINESS_ID", "sharma-packaging-indore")
 
 # Shared demo code that gates the call/owner/API surfaces (the public site stays open).
 ACCESS_CODE = os.environ.get("ACCESS_CODE", "")
+# Plivo: phone callbacks dial out from PLIVO_NUMBER. Without these, callbacks ring only the browser demo.
+PLIVO_AUTH_ID = os.environ.get("PLIVO_AUTH_ID", "").strip()
+PLIVO_AUTH_TOKEN = os.environ.get("PLIVO_AUTH_TOKEN", "").strip()
+PLIVO_NUMBER = os.environ.get("PLIVO_NUMBER", "").strip()
 
 # Public base URL of this service; the verifier fetches the published page from here.
 PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "http://127.0.0.1:8080").rstrip("/")

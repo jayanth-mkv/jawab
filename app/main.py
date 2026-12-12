@@ -262,7 +262,38 @@ async def owner_confirm(gap_id: str, body: ConfirmBody, request: Request) -> dic
     events.publish("fact", fact=fact)
     if not delivered and gap.get("callback_consent", True):
         events.publish("callback_ready", gap_id=gap_id, call_id=gap.get("call_id", ""))
+        if gap.get("caller_number") and plivo_ready():
+            asyncio.create_task(dial_back(gap_id))
     return {"fact": fact, "delivered_in_call": delivered}
+
+
+def plivo_ready() -> bool:
+    return bool(config.PLIVO_AUTH_ID and config.PLIVO_AUTH_TOKEN and config.PLIVO_NUMBER)
+
+
+async def dial_back(gap_id: str) -> None:
+    """The caller hung up before the owner answered: phone them back from the business number."""
+    gap = await store.get_gap(gap_id)
+    if not gap:
+        return
+    digits = lambda n: re.sub(r"\D", "", n)  # noqa: E731
+    answer_url = f"{config.PUBLIC_BASE_URL}/plivo/answer?" + urlencode(
+        {"code": config.ACCESS_CODE, "mode": "callback", "gap": gap_id})
+    try:
+        async with httpx.AsyncClient(timeout=15) as http:
+            r = await http.post(f"https://api.plivo.com/v1/Account/{config.PLIVO_AUTH_ID}/Call/",
+                                auth=(config.PLIVO_AUTH_ID, config.PLIVO_AUTH_TOKEN),
+                                json={"from": digits(config.PLIVO_NUMBER), "to": digits(gap["caller_number"]),
+                                      "answer_url": answer_url, "answer_method": "POST"})
+        dial = {"status": "dialing" if r.status_code < 300 else "failed", "http_status": r.status_code,
+                "detail": r.text[:200] if r.status_code >= 300 else ""}
+    except httpx.HTTPError as e:
+        dial = {"status": "failed", "detail": repr(e)[:200]}
+    log.info("callback for gap %s: %s", gap_id, dial)
+    gap = await store.get_gap(gap_id) or gap
+    gap["callback_dial"] = {**dial, "at": now()}
+    await store.put_gap(gap)
+    events.publish("gap", gap=gap)
 
 
 async def verify_published(gap_id: str, fact_id: str) -> None:
@@ -445,8 +476,12 @@ async def plivo_answer(request: Request) -> Response:
     check_code(request.query_params.get("code"))
     form = dict(await request.form()) if request.method == "POST" else dict(request.query_params)
     base = (config.PUBLIC_BASE_URL or str(request.base_url)).rstrip("/")
+    mode = "callback" if request.query_params.get("mode") == "callback" else "inbound"
+    # On a callback we dialled the customer, so their number is "To".
+    caller = str(form.get("To" if mode == "callback" else "From", ""))
     ws_url = base.replace("https://", "wss://", 1).replace("http://", "ws://", 1) + "/ws/plivo?" + urlencode(
-        {"code": config.ACCESS_CODE, "from": str(form.get("From", "")), "call": str(form.get("CallUUID", ""))})
+        {"code": config.ACCESS_CODE, "from": caller, "call": str(form.get("CallUUID", "")),
+         "mode": mode, "gap": request.query_params.get("gap", "")})
     xml = ('<?xml version="1.0" encoding="UTF-8"?>\n<Response>\n'
            '  <Stream bidirectional="true" keepCallAlive="true" contentType="audio/x-l16;rate=16000">'
            f"{html.escape(ws_url)}</Stream>\n</Response>")
@@ -467,7 +502,8 @@ async def plivo_call(ws: WebSocket) -> None:
     except WebSocketDisconnect:
         return
     call_id = "ph-" + (params.get("call") or start.get("callId") or new_id())[:12]
-    await run_call(line, ws, call_id, "inbound", "", caller_number=params.get("from", ""))
+    mode = "callback" if params.get("mode") == "callback" else "inbound"
+    await run_call(line, ws, call_id, mode, params.get("gap", ""), caller_number=params.get("from", ""))
 
 
 async def run_call(line: BrowserLine | PlivoLine, ws: WebSocket, call_id: str, mode: str, gap_id: str,

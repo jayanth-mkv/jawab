@@ -146,7 +146,11 @@ function draftForm(g) {
 
 function pubCard(g) {
   const f = factOf(g) || {};
-  return `<div class="item"><div class="item-body"><span class="tagline">${g.callback_channel === "same call" ? "Told on the same call" : g.status === "called_back" ? "Customer called back" : "Waiting for callback"}</span>
+  const dial = g.callback_dial, tag = g.callback_channel === "same call" ? "Told on the same call"
+    : g.status === "called_back" ? "Customer called back"
+    : dial && dial.status === "dialing" ? `Calling ${g.caller_number} back…`
+    : dial && dial.status === "failed" ? `Auto-callback failed · call ${g.caller_number}` : "Waiting for callback";
+  return `<div class="item"><div class="item-body"><span class="tagline">${esc(tag)}</span>
     <b>${esc(f.question)}</b><span>${esc(f.answer)}</span>
     ${f.answer_hi ? `<span lang="hi" class="muted">${esc(f.answer_hi)}</span>` : ""}</div>
     <button class="btn small ink" data-publish="${f.id}">${I.globe} Publish</button></div>`;

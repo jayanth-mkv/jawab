@@ -265,3 +265,33 @@ async def test_plivo_line_sends_16k_audio_and_clears_on_interrupt():
     assert abs(len(base64.b64decode(sent[0]["media"]["payload"])) - 3200) <= 4  # 0.1 s at 16 kHz
     await line.send({"type": "interrupted"})
     assert sent[-1] == {"event": "clearAudio", "streamId": "s1"}
+
+
+@pytest.mark.anyio
+async def test_phone_caller_who_hung_up_is_dialled_back(client, monkeypatch):
+    import httpx
+
+    from app import config
+    from app import main as m
+
+    monkeypatch.setattr(config, "PLIVO_AUTH_ID", "MAID")
+    monkeypatch.setattr(config, "PLIVO_AUTH_TOKEN", "tok")
+    monkeypatch.setattr(config, "PLIVO_NUMBER", "+91 80 3127 8789")
+    seen = {}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen["url"], seen["body"] = str(req.url), json.loads(req.content)
+        return httpx.Response(201, json={"message": "call fired"})
+    real = httpx.AsyncClient
+    monkeypatch.setattr(m.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+
+    gap = make_gap(call_id="ph-gone", caller_number="+919826012345")
+    await store.put_gap(gap)
+    await m.dial_back(gap["id"])
+    assert seen["url"] == "https://api.plivo.com/v1/Account/MAID/Call/"
+    assert seen["body"]["from"] == "918031278789" and seen["body"]["to"] == "919826012345"
+    assert "mode=callback" in seen["body"]["answer_url"] and f"gap={gap['id']}" in seen["body"]["answer_url"]
+    assert (await store.get_gap(gap["id"]))["callback_dial"]["status"] == "dialing"
+    # Plivo then asks for the call's XML: the customer is "To", and the stream runs in callback mode.
+    r = client.post(f"/plivo/answer?mode=callback&gap={gap['id']}", data={"From": "918031278789", "To": "919826012345"})
+    assert "from=919826012345" in r.text and "mode=callback" in r.text
