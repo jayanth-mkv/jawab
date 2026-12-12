@@ -581,3 +581,17 @@ def test_confirming_an_answer_resuggests_similar_waiting_questions(client, monke
     assert s2["coverage"] == "full" and s2["based_on"] == ["Courier charge in Indore?"]
     assert asyncio.run(store.get_gap(started["id"]))["suggestion"]["coverage"] == "starter"  # owner had started: left alone
     assert client.post(f"/api/gaps/{second['id']}/suggestion", json={"send": True}).status_code == 200  # one tap now
+
+
+def test_same_question_twice_on_one_call_makes_one_card():
+    import asyncio
+    from types import SimpleNamespace
+
+    from app.agent import report_unanswered_question
+
+    ctx = SimpleNamespace(state={"call_id": "call-dup", "caller_number": "", "caller_key": "9800000001"})
+    r1 = asyncio.run(report_unanswered_question("How much is courier in Indore?", "Courier kitna?", True, ctx))
+    r2 = asyncio.run(report_unanswered_question("How much is courier in Indore?", "Courier kitna?", True, ctx))
+    r3 = asyncio.run(report_unanswered_question("Do you deliver on Sunday?", "Sunday delivery?", True, ctx))
+    assert r2["status"] == "already_reported" and r2["gap_id"] == r1["gap_id"] and r3["status"] == "owner_notified"
+    assert len([g for g in asyncio.run(store.list_gaps()) if g["call_id"] == "call-dup"]) == 2

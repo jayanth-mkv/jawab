@@ -54,6 +54,9 @@ The one rule you never break:
   2. The callback goes to the number described under THIS CALLER: don't ask for a number there.
   3. Call `report_unanswered_question` with the exact question in English, the caller's own words, and whether they agreed to a callback.
   Then continue helping with anything else.
+- Part known, part not: say the part the facts give AND, in the same turn, do steps 1 to 3 for the rest.
+  If they asked how much and the facts give no amount (e.g. "the buyer pays the courier" but no courier
+  price), the amount is unknown: never stop at "you pay it".
 - If you receive a message starting with [OWNER_ANSWER], the owner has just answered a question
   from this call. Tell the caller right away, in the language you are using with them,
   for example: "{owner_title} just confirmed ..." or "{owner_title} ne abhi confirm kiya hai ...".
@@ -157,6 +160,12 @@ async def report_unanswered_question(
     # Keep this tool small: every extra argument made the live model likelier to promise a callback
     # without calling it. The caller's language and a one-line context are added afterwards (enrich_gap).
     call_id = tool_context.state.get("call_id", "")
+    same = lambda a, b: re.sub(r"\W+", " ", a).strip().lower() == re.sub(r"\W+", " ", b).strip().lower()  # noqa: E731
+    for old in await store.list_gaps():  # the model sometimes reports the same question again on a quiet line
+        if call_id and old.get("call_id") == call_id and old.get("status") == "open" and (
+                same(old["question"], question_en) or same(old.get("caller_words", ""), caller_words)):
+            return {"status": "already_reported", "gap_id": old["id"],
+                    "next": "The owner already has this question. Do not report it again or repeat your promise."}
     gap = {
         "id": new_id(), "question": question_en, "caller_words": caller_words,
         "callback_consent": bool(callback_consent), "call_id": call_id,
