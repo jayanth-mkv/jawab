@@ -317,6 +317,9 @@ async def owner_text(gap_id: str, body: TextAnswer, request: Request) -> dict:
     return gap["draft"]
 
 
+BLANK = re.compile(r"\[[^\]]{1,60}\]")  # a [blank] the owner has not filled in yet
+
+
 class SuggestionBody(BaseModel):
     send: bool = True  # True: confirm it now (one tap). False: put it in the draft to edit first.
 
@@ -337,11 +340,14 @@ async def owner_use_suggestion(gap_id: str, body: SuggestionBody, request: Reque
     for fid in sug.get("fact_ids", []):
         if await store.get_fact(fid) is None:
             raise HTTPException(409, "a fact behind this suggestion has changed; answer it yourself")
+    if body.send and (sug["coverage"] == "starter" or BLANK.search(sug["answer_en"])):
+        raise HTTPException(409, "fill in the blanks first")
     if body.send:
         return await owner_confirm(gap_id, ConfirmBody(faq_question=sug["faq_question"], answer_en=sug["answer_en"],
                                                        answer_hi=sug.get("answer_hi", ""), suggested=True), request)
-    gap["draft"] = {"transcript": "Suggested from your confirmed facts" if sug["coverage"] != "general"
-                    else "Suggested (general knowledge)", "answers_question": sug["coverage"] in ("full", "general"),
+    said = {"general": "Suggested (general knowledge)", "starter": "Fill-in answer: replace the [blanks]"}
+    gap["draft"] = {"transcript": said.get(sug["coverage"], "Suggested from your confirmed facts"),
+                    "answers_question": sug["coverage"] in ("full", "general", "starter"),
                     "answer_en": sug["answer_en"], "answer_hi": sug.get("answer_hi", ""),
                     "faq_question": sug["faq_question"], "details_missing": sug.get("missing", ""),
                     "extract_seconds": 0, "suggested": True}
@@ -364,6 +370,8 @@ async def owner_confirm(gap_id: str, body: ConfirmBody, request: Request) -> dic
     gap = await store.get_gap(gap_id)
     if not gap:
         raise HTTPException(404, "gap not found")
+    if BLANK.search(body.answer_en) or BLANK.search(body.answer_hi):
+        raise HTTPException(400, "Fill in the [blanks] before sending.")
     fact = {
         "id": new_id(), "question": body.faq_question.strip(), "answer": body.answer_en.strip(),
         "answer_hi": body.answer_hi.strip(),

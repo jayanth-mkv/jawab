@@ -109,10 +109,10 @@ class Suggestion(BaseModel):
     coverage: str = Field(description='"full" if the confirmed facts fully answer the question, "partial" if they '
                                       'answer part of it, "general" if the facts do not help but the question is '
                                       'general know-how any expert in this trade could answer (see rules), '
-                                      '"none" otherwise.')
-    answer_en: str = Field(description="A one or two sentence customer-facing answer in English. Empty if "
-                                       "coverage is none.")
-    answer_hi: str = Field(description="The same answer in natural Hindi (Devanagari). Empty if coverage is none.")
+                                      '"starter" otherwise (a fill-in answer for the owner).')
+    answer_en: str = Field(description="A one or two sentence customer-facing answer in English. For "
+                                       "\"starter\", blanks in square brackets for what only the owner knows.")
+    answer_hi: str = Field(description="The same answer in natural Hindi (Devanagari), with the same [blanks].")
     faq_question: str = Field(description="The customer's question as a clean FAQ question in English.")
     used: list[int] = Field(description="The numbers of the facts the answer uses.")
     missing: str = Field(description="What the facts do not cover that the customer asked for, in a few words; "
@@ -133,7 +133,10 @@ Draft an answer the owner could send with one tap.
   business's own prices, terms, stock, dates or policies (e.g. "what can I pack in a 3-ply box?",
   "is a 5-ply box stronger?"), write a short, cautious, generally true answer with coverage "general" and
   no fact numbers. The owner will check it before sending.
-- Otherwise coverage is "none"."""
+- Otherwise coverage is "starter": a short answer in the owner's voice with a blank in square brackets for
+  everything only the owner knows, e.g. "Yes, we make plywood boxes in bulk. Sizes: [sizes]. Minimum
+  order: [quantity]." or "We [do / do not] deliver on Sundays." Never fill a blank yourself, and keep any
+  fact you do know from the list. The owner fills it in before it is sent."""
 
 
 async def suggest_answer(question: str, caller_words: str, context: str, facts: list[dict]) -> Suggestion:

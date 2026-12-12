@@ -508,3 +508,19 @@ def test_pitch_page_fills_number_and_code_from_settings(client, monkeypatch):
     assert client.get("/static/pitch/story/story_dentist.jpg").status_code == 200
     monkeypatch.setattr(config, "PLIVO_NUMBER", "")
     assert client.get("/pitch/qr-call.svg").status_code == 404
+
+
+def test_fill_in_suggestion_cannot_be_sent_with_blanks(client):
+    import asyncio
+
+    gap = make_gap()
+    gap["suggestion"] = {"coverage": "starter", "answer_en": "Yes, we make plywood boxes. Sizes: [sizes].",
+                         "answer_hi": "", "faq_question": "Do you make plywood boxes?", "missing": "", "fact_ids": [], "based_on": []}
+    asyncio.run(store.put_gap(gap))
+    assert client.post(f"/api/gaps/{gap['id']}/suggestion", json={"send": True}).status_code == 409
+    draft = client.post(f"/api/gaps/{gap['id']}/suggestion", json={"send": False}).json()
+    assert "[sizes]" in draft["answer_en"] and draft["suggested"]
+    r = client.post(f"/api/gaps/{gap['id']}/confirm", json={"faq_question": "Q", "answer_en": draft["answer_en"], "answer_hi": ""})
+    assert r.status_code == 400
+    r = client.post(f"/api/gaps/{gap['id']}/confirm", json={"faq_question": "Q", "answer_en": "Yes. Sizes: 12x12 and 18x18 inches.", "answer_hi": ""})
+    assert r.status_code == 200

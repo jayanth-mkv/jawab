@@ -293,9 +293,10 @@ async def enrich_gap(gap_id: str) -> None:
         gap["context"] = found.context.strip()[:300]
     if isinstance(sug, BaseException):
         log.warning("gap %s: no suggestion: %r", gap_id, sug)
-    elif sug.coverage in ("full", "partial", "general") and sug.answer_en.strip():
-        used = [facts[i - 1] for i in sug.used if 0 < i <= len(facts)] if sug.coverage != "general" else []
-        if used or sug.coverage == "general":  # a facts answer must cite a confirmed fact
+    elif sug.coverage in ("full", "partial", "general", "starter") and sug.answer_en.strip():
+        cites = sug.coverage in ("full", "partial")
+        used = [facts[i - 1] for i in sug.used if 0 < i <= len(facts)] if cites else []
+        if used or not cites:  # a facts answer must cite a confirmed fact
             gap["suggestion"] = {
                 "coverage": sug.coverage, "answer_en": sug.answer_en.strip(), "answer_hi": sug.answer_hi.strip(),
                 "faq_question": sug.faq_question.strip() or gap["question"], "missing": sug.missing.strip(),

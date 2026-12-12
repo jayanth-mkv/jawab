@@ -127,7 +127,15 @@ function openCard(g) {
 
 // An answer Jawab built only from facts the owner already confirmed: one tap sends it.
 function suggestionBox(g) {
-  const s = g.suggestion, partial = s.coverage === "partial", general = s.coverage === "general";
+  const s = g.suggestion, partial = s.coverage === "partial", general = s.coverage === "general", starter = s.coverage === "starter";
+  const blanks = (t) => esc(t).replace(/\[([^\]]{1,60})\]/g, '<mark class="blank">[$1]</mark>');
+  if (starter) return `<div class="sugg general">
+    <div class="sugg-head"><span class="pill p-green">✦ Ready-made answer</span><span class="pill p-amber">Fill in the blanks</span></div>
+    <p class="sugg-text">${blanks(s.answer_en)}</p>
+    ${s.answer_hi ? `<p class="sugg-hi" lang="hi">${blanks(s.answer_hi)}</p>` : ""}
+    <p class="sugg-src">Your facts don't cover this yet. Fill in what only you know, then confirm.</p>
+    <div class="sugg-act"><button class="btn ink" data-sugg-edit="${g.id}">Fill in and send</button></div>
+  </div>`;
   return `<div class="sugg${general ? " general" : ""}">
     <div class="sugg-head"><span class="pill p-green">✦ ${general ? "Suggested answer" : "Suggested from your facts"}</span>${partial ? '<span class="pill p-amber">Partial answer</span>' : ""}${general ? '<span class="pill p-amber">General knowledge · check it</span>' : ""}</div>
     <p class="sugg-text">${esc(s.answer_en)}</p>
@@ -219,11 +227,20 @@ document.addEventListener("click", async (e) => {
     try { await api(`/api/gaps/${id}/suggestion`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ send }) }); }
     catch (err) { alert(err.message); }
     await load();
-    if (!send) { const en = document.getElementById(`en-${id}`); if (en) { en.focus(); en.scrollIntoView({ block: "center", behavior: "smooth" }); } }
+    if (!send) {
+      const en = document.getElementById(`en-${id}`);
+      if (en) {
+        en.scrollIntoView({ block: "center", behavior: "smooth" }); en.focus();
+        const m = /\[[^\]]{1,60}\]/.exec(en.value); if (m) en.setSelectionRange(m.index, m.index + m[0].length);  // first blank selected
+      }
+    }
   }
   if (t.dataset.confirm) {
     const id = t.dataset.confirm; t.disabled = true; t.textContent = "Confirming…";
     const val = (p) => document.getElementById(`${p}-${id}`).value;
+    if (/\[[^\]]{1,60}\]/.test(val("en") + val("hi"))) {
+      alert("Fill in the [blanks] first."); t.disabled = false; t.innerHTML = `${I.check} Confirm and tell the customer`; return;
+    }
     const alsoPublish = document.getElementById(`pub-${id}`).checked;
     try {
       const r = await api(`/api/gaps/${id}/confirm`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ faq_question: val("q"), answer_en: val("en"), answer_hi: val("hi") }) });
