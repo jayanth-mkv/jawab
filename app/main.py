@@ -13,7 +13,7 @@ import statistics
 import time
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 import httpx
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
@@ -28,6 +28,7 @@ from pydantic import BaseModel
 
 from app import business, config, events
 from app.agent import PromiseWatch, format_facts, root_agent
+from app.announce import announcement
 from app.business import PROFILE, seed
 from app.intelligence import extract_fact, probe_ai_answer
 from app.store import advance, new_id, now, store
@@ -73,7 +74,7 @@ def code_of(request: Request) -> str | None:
 
 # ---------------------------------------------------------------- pages
 
-for _page in ("try", "call", "owner", "dashboard", "demo"):
+for _page in ("try", "call", "owner", "dashboard", "demo", "box"):
     def _make(page: str):
         async def _serve() -> FileResponse:
             return FileResponse(WEB / f"{page}.html", headers=REVALIDATE)
@@ -186,6 +187,18 @@ async def reset(request: Request) -> dict:
     await seed()
     events.publish("reset")
     return {"ok": True}
+
+
+@app.get("/api/orders/{order_id}/announce")
+async def announce_order(order_id: str, request: Request) -> Response:
+    """The Jawab Box sound for an order: chime, then "Naya order aaya hai! ..." (WAV). <audio> sends ?code=."""
+    check_code(code_of(request))
+    order = next((o for o in await store.list_orders() if o["id"] == order_id), None)
+    if not order:
+        raise HTTPException(404, "order not found")
+    audio, text = await announcement(order)
+    return Response(audio, media_type="audio/wav",
+                    headers={"Cache-Control": "private, max-age=3600", "X-Announce-Text": quote(text)})
 
 
 @app.get("/api/businesses")

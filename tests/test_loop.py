@@ -410,3 +410,47 @@ def test_prompt_is_friendly_and_never_presses_for_details():
                                               "history_text": "- Their order: 2,000 3-ply boxes (name: Test Buyer)"}))
     assert "RETURNING CALLER" in back and "Test Buyer" in back and "Never ask again for what you already know" in back
     assert "+919800000001" in back and "Ask for a number only if they say they want a different one" in back
+
+
+def test_box_says_the_order_in_the_business_language():
+    from app.announce import line_for
+    from app.business import PROFILE
+
+    lang, text = line_for({"kind": "order", "quantity": "5,000", "item": "printed 3-ply boxes", "place": "Raipur"})
+    assert lang == "hi-IN" and text == "नया ऑर्डर आया है! 5,000 printed 3-ply boxes, Raipur के लिए!"
+    lang, text = line_for({"kind": "appointment", "item": "Dr. Mehta", "when": "Monday 11am", "customer": "Demo"})
+    assert text.startswith("नया अपॉइंटमेंट बुक हुआ है!") and "Monday 11am" in text
+    old = PROFILE.get("language")
+    PROFILE["language"] = "English"
+    try:
+        assert line_for({"kind": "order", "quantity": "2 kg", "item": "cake"})[1] == "New order received! 2 kg cake!"
+    finally:
+        PROFILE["language"] = old
+
+
+@pytest.mark.anyio
+async def test_box_sound_is_chime_then_voice_and_never_fails(client, monkeypatch):
+    import io
+    import wave
+
+    from app import announce
+
+    await store.put_order({"id": "o-box", "kind": "order", "item": "3-ply boxes", "quantity": "500", "created_at": now()})
+
+    async def voice(lang, text):
+        return b"\x10\x00" * 24000  # 1 s of "voice"
+    monkeypatch.setattr(announce, "_speak", voice)
+    announce._cache.clear()
+    r = client.get("/api/orders/o-box/announce")
+    assert r.status_code == 200 and r.headers["content-type"] == "audio/wav"
+    with wave.open(io.BytesIO(r.content)) as w:
+        assert w.getframerate() == 24000 and w.getnframes() / 24000 > 2.2  # chime + pause + voice
+
+    async def no_voice(lang, text):
+        raise RuntimeError("tts down")
+    monkeypatch.setattr(announce, "_speak", no_voice)
+    announce._cache.clear()
+    r = client.get("/api/orders/o-box/announce")
+    assert r.status_code == 200 and r.headers["content-type"] == "audio/wav"  # the chime alone
+    assert client.get("/api/orders/nope/announce").status_code == 404
+    assert client.get("/box").status_code == 200

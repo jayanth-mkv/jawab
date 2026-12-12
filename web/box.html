@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jawab Box · Jawab</title>
+<link rel="stylesheet" href="/static/style.css">
+<style>
+  body.boxpage { background: #eee6e0; }
+  .boxwrap { max-width: 1100px; margin: 0 auto; padding: 36px 24px 60px; display: grid; grid-template-columns: 460px 1fr; gap: 48px; align-items: center; }
+  .device { position: relative; width: 460px; aspect-ratio: 1; }
+  .device img { width: 100%; height: 100%; display: block; mix-blend-mode: multiply; }
+  /* the light bar on the speaker grille and the ring around the button, drawn over the photo */
+  .bar { position: absolute; left: 35.4%; top: 44.6%; width: 15.6%; height: 2.2%; border-radius: 99px; background: #fff3dc;
+    box-shadow: 0 0 6px 2px rgba(255,236,200,.7); opacity: .85; transition: opacity .2s; }
+  .ring { position: absolute; left: 38.8%; top: 20.4%; width: 23.4%; height: 10.6%; border-radius: 50%;
+    box-shadow: 0 0 0 0 rgba(60,230,110,0); transition: box-shadow .3s; }
+  .device.speaking .bar { animation: talk .22s ease-in-out infinite alternate; }
+  .device.speaking .ring { box-shadow: 0 0 22px 8px rgba(60,230,110,.75); }
+  .device.speaking { animation: thump .5s ease-out; }
+  @keyframes talk { from { transform: scaleX(.55); opacity: .7; } to { transform: scaleX(1.25); opacity: 1; box-shadow: 0 0 16px 6px rgba(255,236,200,.95); } }
+  @keyframes thump { 30% { transform: scale(1.02); } }
+  .side h1 { font: 800 44px/1.05 var(--head); letter-spacing: -.03em; margin: 0 0 10px; }
+  .side .lead { margin: 0 0 22px; font-size: 16px; }
+  .status { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; background: #fff; font-size: 13.5px; font-weight: 600; }
+  .status i { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 3px rgba(34,197,94,.2); }
+  .bubble { margin-top: 22px; background: #fff; border-radius: 22px; padding: 18px 22px; box-shadow: 0 10px 40px -18px rgba(29,27,79,.35);
+    min-height: 92px; }
+  .bubble small { display: block; color: var(--mute); font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 6px; }
+  .bubble b { display: block; font-size: 22px; line-height: 1.3; color: #1d1b4f; }
+  .bubble span { display: block; margin-top: 6px; color: var(--mute); font-size: 14px; }
+  .hist { margin-top: 18px; display: grid; gap: 8px; }
+  .hist div { background: rgba(255,255,255,.6); border-radius: 14px; padding: 10px 14px; font-size: 13.5px; display: flex; justify-content: space-between; gap: 10px; }
+  .hist em { color: var(--mute); font-style: normal; white-space: nowrap; }
+  .tapon { position: fixed; inset: 0; background: rgba(238,230,224,.86); backdrop-filter: blur(4px); display: grid; place-items: center; z-index: 20; cursor: pointer; }
+  .tapon div { background: #fff; border-radius: 24px; padding: 26px 34px; text-align: center; box-shadow: 0 20px 60px -20px rgba(29,27,79,.4); }
+  .tapon b { display: block; font-size: 20px; margin-bottom: 6px; }
+  .test { margin-top: 18px; }
+  @media (max-width: 900px) { .boxwrap { grid-template-columns: 1fr; } .device { width: min(420px, 100%); margin: 0 auto; } }
+</style>
+</head>
+<body class="boxpage">
+<header class="top"><a class="brand" href="/" style="text-decoration:none">Jaw<span>ab</span><small>Missed-Answer Loop</small></a>
+  <nav><a href="/try" class="cta">Try it live</a><a href="/call">Customer call</a><a href="/owner">Owner app</a><a href="/box" class="on">Jawab Box</a><a href="/dashboard">Answer Loop</a><a href="/site" target="_blank" data-biz="{Kind} website">Business website</a></nav>
+</header>
+<main class="boxwrap">
+  <div class="device" id="device">
+    <img src="/static/box/box.jpg" alt="Jawab Box: a small speaker with a purple grille and an orange button">
+    <i class="ring"></i><i class="bar"></i>
+  </div>
+  <section class="side">
+    <p class="eyebrow">Jawab Box · concept device</p>
+    <h1>Every order,<br>announced.</h1>
+    <p class="lead" data-biz="Keep this page open at {name}'s counter. When Jawab takes an {order_noun} on a call, the Box says it out loud.">When Jawab takes an order on a call, the Box says it out loud.</p>
+    <span class="status"><i></i><span id="status">Listening for orders</span></span>
+    <div class="bubble" id="bubble"><small>Last announcement</small><b id="said">Waiting for the first order…</b><span id="detail"></span></div>
+    <div class="hist" id="hist"></div>
+    <p class="test"><button class="btn ghost small" id="testBtn">Play the latest again</button></p>
+  </section>
+</main>
+<div class="tapon" id="tapon"><div><b>🔊 Tap to turn on the Box</b><span class="muted">Your browser needs one tap before it can play sound.</span></div></div>
+<script src="/static/common.js"></script>
+<script src="/static/box.js"></script>
+<script>
+const { api, esc, ago } = Jawab;
+const $ = (id) => document.getElementById(id);
+let orders = [];
+
+const said = (o) => {
+  const appt = o.kind === "appointment";
+  return (appt ? "Naya appointment book hua hai! " : "Naya order aaya hai! ")
+    + [o.quantity, o.item].filter(Boolean).join(" ") + (o.place ? `, ${o.place}` : "") + (appt && o.when ? `, ${o.when}` : "");
+};
+function show(o) {
+  $("said").textContent = said(o);
+  $("detail").textContent = [o.customer, o.when && !(o.kind === "appointment") ? `by ${o.when}` : "", o.callback_number].filter(Boolean).join(" · ");
+}
+function renderHist() {
+  $("hist").innerHTML = orders.slice(0, 5).map((o) => `<div><span>${esc(said(o))}</span><em>${ago(o.created_at)}</em></div>`).join("");
+}
+
+JawabBox.onState((state, o) => {
+  $("device").classList.toggle("speaking", state === "speaking");
+  $("status").textContent = state === "speaking" ? "Announcing…" : "Listening for orders";
+  if (state === "speaking") show(o);
+});
+
+$("tapon").onclick = () => { JawabBox.unlock(); $("tapon").remove(); };
+$("testBtn").onclick = () => { JawabBox.unlock(); if (orders[0]) JawabBox.announce(orders[0]); };
+
+async function load() {
+  const st = await api("/api/state");
+  Jawab.setProfile(st.profile);
+  orders = st.orders || [];
+  if (orders[0]) show(orders[0]);
+  renderHist();
+}
+
+Jawab.events((m) => {
+  if (m.type === "order" && !orders.find((o) => o.id === m.order.id)) {
+    orders.unshift(m.order); renderHist(); JawabBox.announce(m.order);
+  }
+  if (m.type === "reset") load();
+});
+load();
+</script>
+</body>
+</html>
