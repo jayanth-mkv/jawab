@@ -127,7 +127,7 @@ function openCard(g) {
 
 // An answer Jawab built only from facts the owner already confirmed: one tap sends it.
 function suggestionBox(g) {
-  const s = g.suggestion, partial = s.coverage === "partial", general = s.coverage === "general", starter = s.coverage === "starter";
+  const s = g.suggestion, partial = s.coverage === "partial", general = s.coverage === "general", starter = s.coverage === "starter" || /\[[^\]]{1,60}\]/.test(s.answer_en);
   const blanks = (t) => esc(t).replace(/\[([^\]]{1,60})\]/g, '<mark class="blank">[$1]</mark>');
   if (starter) return `<div class="sugg general">
     <div class="sugg-head"><span class="pill p-green">✦ Ready-made answer</span><span class="pill p-amber">Fill in the blanks</span></div>
