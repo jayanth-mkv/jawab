@@ -413,11 +413,12 @@ def test_prompt_is_friendly_and_never_presses_for_details():
 
 
 def test_box_says_the_order_in_the_business_language():
-    from app.announce import line_for
+    from app.announce import line_for, parts
     from app.business import PROFILE
 
     lang, text = line_for({"kind": "order", "quantity": "5,000", "item": "printed 3-ply boxes", "place": "Raipur"})
     assert lang == "hi-IN" and text == "नया ऑर्डर आया है! 5,000 printed 3-ply boxes, Raipur के लिए!"
+    assert parts({"kind": "order", "item": "boxes"})[2] == "boxes!" and parts({"kind": "order"})[2] == ""
     lang, text = line_for({"kind": "appointment", "item": "Dr. Mehta", "when": "Monday 11am", "customer": "Demo"})
     assert text.startswith("नया अपॉइंटमेंट बुक हुआ है!") and "Monday 11am" in text
     old = PROFILE.get("language")
@@ -444,15 +445,16 @@ async def test_box_sound_is_chime_then_voice_and_never_fails(client, monkeypatch
     r = client.get("/api/orders/o-box/announce")
     assert r.status_code == 200 and r.headers["content-type"] == "audio/wav"
     with wave.open(io.BytesIO(r.content)) as w:
-        assert w.getframerate() == 24000 and w.getnframes() / 24000 > 2.2  # chime + pause + voice
+        assert w.getframerate() == 24000 and w.getnframes() / 24000 > 3.5  # chime, headline, details
     with wave.open(io.BytesIO(client.get("/api/orders/o-box/announce?voice=1").content)) as w:
-        assert w.getnframes() == 24000  # the voice alone
+        assert w.getnframes() == 24000  # the details alone
 
     async def no_voice(lang, text):
         raise RuntimeError("tts down")
     monkeypatch.setattr(announce, "_speak", no_voice)
     announce._voices.clear()
     r = client.get("/api/orders/o-box/announce")
-    assert r.status_code == 200 and r.headers["content-type"] == "audio/wav"  # the chime alone
+    assert r.status_code == 200 and r.headers["content-type"] == "audio/wav"  # chime and headline still play
+    assert client.get("/api/orders/o-box/announce?voice=1").status_code == 503
     assert client.get("/api/orders/nope/announce").status_code == 404
     assert client.get("/box").status_code == 200

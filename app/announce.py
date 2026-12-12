@@ -32,19 +32,38 @@ STYLE = ("You are a shop counter speaker announcing good news. Say it LOUD, brig
 _creds = None
 
 
-def line_for(order: dict[str, Any]) -> tuple[str, str]:
-    """(language code, what the Box says) for an order or appointment, in the business's language."""
+HEADLINES = {  # recorded once (web/static/box/<lang>-<kind>.wav) so the Box can say them the moment an order lands
+    ("hi", "order"): "नया ऑर्डर आया है!", ("hi", "appointment"): "नया अपॉइंटमेंट बुक हुआ है!",
+    ("en", "order"): "New order received!", ("en", "appointment"): "New appointment booked!",
+}
+
+
+def parts(order: dict[str, Any]) -> tuple[str, str, str]:
+    """(language code, headline, details) for an order or appointment, in the business's language."""
     hindi = PROFILE.get("language", "Hindi").lower().startswith("hi")
+    kind = "appointment" if order.get("kind") == "appointment" else "order"
     qty, item = order.get("quantity", "").strip(), order.get("item", "").strip()
     place, when, who = order.get("place", "").strip(), order.get("when", "").strip(), order.get("customer", "").strip()
-    if order.get("kind") == "appointment":
-        if hindi:
-            return "hi-IN", "नया अपॉइंटमेंट बुक हुआ है! " + ", ".join(x for x in (who, item, when) if x) + "!"
-        return "en-IN", "New appointment booked! " + ", ".join(x for x in (who, item, when) if x) + "!"
-    what = " ".join(x for x in (qty, item) if x)
-    if hindi:
-        return "hi-IN", f"नया ऑर्डर आया है! {what}" + (f", {place} के लिए" if place else "") + "!"
-    return "en-IN", f"New order received! {what}" + (f", for {place}" if place else "") + "!"
+    if kind == "appointment":
+        details = ", ".join(x for x in (who, item, when) if x)
+    else:
+        details = " ".join(x for x in (qty, item) if x)
+        if place:
+            details += f", {place} के लिए" if hindi else f", for {place}"
+    lang = "hi" if hindi else "en"
+    return f"{lang}-IN", HEADLINES[(lang, kind)], (details.strip(", ") + "!") if details.strip(", ") else ""
+
+
+def headline_file(order: dict[str, Any]) -> Path:
+    lang, headline, _ = parts(order)
+    kind = next(k for (lg, k), h in HEADLINES.items() if h == headline and lg == lang[:2])
+    return CHIME.with_name(f"{lang[:2]}-{kind}.wav")
+
+
+def line_for(order: dict[str, Any]) -> tuple[str, str]:
+    """(language code, everything the Box says)."""
+    lang, headline, details = parts(order)
+    return lang, f"{headline} {details}".strip()
 
 
 async def _token() -> str:
@@ -100,31 +119,37 @@ _voices: dict[str, asyncio.Task] = {}
 
 
 async def _make_voice(lang: str, text: str, order_id: str) -> bytes | None:
+    if not text:
+        return b""
     try:
         return _loud(await _speak(lang, text))
-    except Exception as exc:  # noqa: BLE001 -- the chime still tells the owner something arrived
+    except Exception as exc:  # noqa: BLE001 -- the chime and headline still tell the owner
         log.warning("announcement for %s: no voice: %r", order_id, exc)
         _voices.pop(order_id, None)  # let a later request try again
         return None
 
 
 def prepare(order: dict[str, Any]) -> asyncio.Task:
-    """Start making the voice as soon as the order is saved; later requests share this one job."""
+    """Start voicing the details as soon as the order is saved; later requests share this one job."""
     if order["id"] not in _voices:
         if len(_voices) > 100:
             _voices.clear()
-        _voices[order["id"]] = asyncio.create_task(_make_voice(*line_for(order), order["id"]))
+        lang, _, details = parts(order)
+        _voices[order["id"]] = asyncio.create_task(_make_voice(lang, details, order["id"]))
     return _voices[order["id"]]
 
 
 async def announcement(order: dict[str, Any], chime: bool = True) -> tuple[bytes, str]:
-    """(WAV bytes, text): the chime, a short pause, then the voice; or the voice alone (chime=False), which pages
-    use after playing the chime themselves. Only the chime if no voice could be made."""
+    """(WAV bytes, text). chime=True: chime, headline, details (for a real Box). chime=False: the details alone;
+    pages play the chime and the recorded headline themselves while these are made."""
     text = line_for(order)[1]
-    voice = await asyncio.shield(prepare(order))
-    ding = _pcm(CHIME)
-    if voice is None:
-        return _wav(ding), text
+    details = await asyncio.shield(prepare(order))
     if not chime:
-        return _wav(voice), text
-    return _wav(ding[: int(SR * 1.1) * 2] + b"\x00\x00" * int(SR * 0.15) + voice), text
+        if details is None:
+            raise RuntimeError("no voice")
+        return _wav(details), text
+    gap = b"\x00\x00" * int(SR * 0.12)
+    out = _pcm(CHIME)[: int(SR * 1.1) * 2] + gap + _pcm(headline_file(order))
+    if details:
+        out += gap + details
+    return _wav(out), text

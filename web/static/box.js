@@ -25,19 +25,23 @@ const JawabBox = (() => {
     audio.play().catch(() => done(false));
   });
 
-  // The chime at once (a local file), the voice as soon as the server has it (it starts on the order).
+  // Chime and the recorded headline at once (local files); the details (made by the server as soon as the order
+  // was saved) right after. If the details can't be had, the headline has already told the owner.
   async function playOne(order) {
     onState("speaking", order);
-    const voice = new Audio(`/api/orders/${order.id}/announce?voice=1&code=${encodeURIComponent(Jawab.code())}`);
-    voice.preload = "auto";
+    const details = new Audio(`/api/orders/${order.id}/announce?voice=1&code=${encodeURIComponent(Jawab.code())}`);
+    details.preload = "auto";
     const ready = new Promise((ok) => {
-      voice.oncanplaythrough = () => ok(true);
-      voice.onerror = () => ok(false);
-      setTimeout(() => ok(false), 20000);
+      details.oncanplaythrough = () => ok(true);
+      details.onerror = () => ok(false);
+      setTimeout(() => ok(false), 15000);
     });
+    const lang = /^hi/i.test((Jawab.profile && Jawab.profile.language) || "Hindi") ? "hi" : "en";
+    const kind = order.kind === "appointment" ? "appointment" : "order";
     await play(new Audio("/static/box/chime.wav"));
-    if (await ready) await play(voice);
-    else await speakFallback(`${order.kind === "appointment" ? "Naya appointment" : "Naya order"}. ${order.quantity || ""} ${order.item || ""}`);
+    const said = await play(new Audio(`/static/box/${lang}-${kind}.wav`));
+    if (await ready) await play(details);
+    else if (!said) await speakFallback(`${kind === "appointment" ? "Naya appointment" : "Naya order"}. ${order.quantity || ""} ${order.item || ""}`);
   }
 
   async function drain() {

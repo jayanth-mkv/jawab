@@ -197,7 +197,10 @@ async def announce_order(order_id: str, request: Request, voice: int = 0) -> Res
     order = next((o for o in await store.list_orders() if o["id"] == order_id), None)
     if not order:
         raise HTTPException(404, "order not found")
-    audio, text = await announcement(order, chime=not voice)
+    try:
+        audio, text = await announcement(order, chime=not voice)
+    except RuntimeError:
+        raise HTTPException(503, "voice unavailable") from None
     return Response(audio, media_type="audio/wav",
                     headers={"Cache-Control": "private, max-age=3600", "X-Announce-Text": quote(text)})
 
