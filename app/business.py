@@ -4,7 +4,7 @@ A business is a profile (stored in Firestore at businesses/{id}) plus the facts 
 Everything business-specific -- the voice agent's instructions, the order or booking it takes, the public
 website and the demo pages -- is derived from the profile, so a new business is a new profile, not new code.
 
-Three ready-made businesses are included for the demo; Sharma Packaging is the default.
+Five ready-made businesses are included for the demo; Sharma Packaging is the default.
 """
 
 from __future__ import annotations
@@ -120,6 +120,73 @@ TEMPLATES: dict[str, dict[str, Any]] = {
         ],
     },
 }
+
+TEMPLATES["smile-dental-indore"] = {
+    "profile": {
+        "name": "Smile Dental Clinic", "kind": "dental clinic", "kind_short": "clinic",
+        "owner": "Dr. Sameer Kapoor", "owner_title": "Dr. Kapoor", "initials": "SD",
+        "city": "Indore", "area": "Saket Nagar",
+        "address": "1st floor, 12 Saket Nagar Main Road, Indore, Madhya Pradesh 452018",
+        "phone": "+91 731 400 3456", "hours": "Monday to Saturday 10am to 2pm and 5pm to 9pm, Sunday 10am to 1pm",
+        "about": "Painless dental care for the whole family: check-ups, cleaning, fillings, root canals and braces.",
+        "emoji": "🦷", "schema_type": "Dentist", "language": "Hindi", "caller_role": "patient", "order_noun": "appointment",
+        "order_needed": "patient name, what the visit is for, preferred date and time, and a callback number",
+        "order_optional": "patient age, whether there is pain or swelling, first visit or follow-up",
+        "order_followup": "confirm the appointment slot",
+        "order_labels": {"item": "Visit", "place": "Doctor", "when": "Slot", "customer": "Patient"},
+        "chips": [
+            {"label": "Check-up fee? Timings?", "ask": "Dental check-up ki fees kitni hai? Clinic kab khula hai?"},
+            {"label": "Book for tooth pain", "ask": "Daant mein bahut dard hai. Kal shaam chhe baje appointment mil jayega? Naam Rahul hai."},
+            {"label": "Root canal in EMI?", "ask": "Root canal ka kharcha EMI mein de sakte hain kya?", "unknown": True},
+            {"label": "Kids' braces age?", "ask": "Bachche ko braces kis umar mein lagwa sakte hain?", "unknown": True},
+        ],
+        "owner_hint": "Haan, 10,000 se upar ke treatment par teen mahine ki EMI hai, bina byaaj ke, card ya UPI se.",
+    },
+    "facts": [
+        ("What are the clinic timings?", "Monday to Saturday 10am to 2pm and 5pm to 9pm. Sunday 10am to 1pm."),
+        ("What is the check-up fee?", "300 rupees for a check-up, adjusted in the treatment if you go ahead the same week."),
+        ("How much is a cleaning?", "Scaling and polishing is 1,200 rupees."),
+        ("How much does a root canal cost?", "A root canal starts at 4,500 rupees per tooth; a cap is extra, from 3,500 rupees."),
+        ("Do you see emergencies?", "Yes. For severe pain or swelling, come in during clinic hours and you will be seen between appointments."),
+        ("Where is the clinic?", "1st floor, 12 Saket Nagar Main Road, Indore. Parking on the road."),
+        ("How can I pay?", "UPI, cards and cash."),
+    ],
+}
+
+TEMPLATES["style-cut-salon-indore"] = {
+    "profile": {
+        "name": "Style Cut Salon", "kind": "unisex hair salon", "kind_short": "salon",
+        "owner": "Imran Khan", "owner_title": "Imran bhai", "initials": "SC",
+        "city": "Indore", "area": "Bhawarkua",
+        "address": "Shop 7, Bhawarkua Square, Indore, Madhya Pradesh 452001",
+        "phone": "+91 731 400 7890", "hours": "Every day 9am to 9pm, Tuesday 9am to 2pm",
+        "about": "Neighbourhood unisex salon for haircuts, beard styling, hair colour and grooming.",
+        "emoji": "✂️", "schema_type": "HairSalon", "language": "Hindi", "caller_role": "customer", "order_noun": "appointment",
+        "order_needed": "customer name, which service, preferred date and time, and a callback number",
+        "order_optional": "how many people, any stylist they prefer",
+        "order_followup": "confirm the slot",
+        "order_labels": {"item": "Service", "place": "Stylist", "when": "Slot", "customer": "Customer"},
+        "chips": [
+            {"label": "Haircut price?", "ask": "Haircut aur beard kitne ka hai?"},
+            {"label": "Book a slot", "ask": "Aaj shaam saat baje haircut aur beard ka slot chahiye. Naam Vikram."},
+            {"label": "Groom package?", "ask": "Shaadi ke liye dulhe ka package hai kya? Ghar aakar karte ho?", "unknown": True},
+            {"label": "Keratin price?", "ask": "Keratin treatment kitne ka hai?", "unknown": True},
+        ],
+        "owner_hint": "Haan, groom package 4,500 ka hai, ghar aakar bhi karte hain, 1,000 extra.",
+    },
+    "facts": [
+        ("What are your timings?", "Every day 9am to 9pm. On Tuesday we close at 2pm."),
+        ("How much is a haircut?", "Haircut 200 rupees, beard 100 rupees, haircut and beard together 250 rupees."),
+        ("How much is hair colour?", "Hair colour starts at 500 rupees; global colour from 1,500 rupees."),
+        ("Do I need an appointment?", "Walk-ins are welcome, but booking a slot means no waiting, especially on weekends."),
+        ("Where is the salon?", "Shop 7, Bhawarkua Square, Indore."),
+        ("How can I pay?", "UPI and cash."),
+    ],
+}
+
+# Dropdown order: the three pitch stories first.
+TEMPLATES = {k: TEMPLATES[k] for k in ("sharma-packaging-indore", "smile-dental-indore", "style-cut-salon-indore",
+                                         "sweet-crumbs-indore", "city-care-clinic-indore")}
 
 DEFAULT = "sharma-packaging-indore"
 

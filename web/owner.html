@@ -89,7 +89,8 @@ function orderCard(o) {
 }
 
 // "Naya order aaya hai!": the same chime and voice as the Jawab Box (see /box).
-const announce = (o) => JawabBox.announce(o);
+// On /stage the Box pane speaks, so the owner pane stays quiet (?quiet=1).
+const announce = (o) => { if (new URLSearchParams(location.search).get("quiet") !== "1") JawabBox.announce(o); };
 document.addEventListener("click", () => JawabBox.unlock(), { once: true, capture: true });
 
 function showLive() {

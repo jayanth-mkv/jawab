@@ -35,6 +35,10 @@
   .tapon div { background: #fff; border-radius: 24px; padding: 26px 34px; text-align: center; box-shadow: 0 20px 60px -20px rgba(29,27,79,.4); }
   .tapon b { display: block; font-size: 20px; margin-bottom: 6px; }
   .test { margin-top: 18px; }
+  html.embed .boxwrap { grid-template-columns: 1fr; gap: 18px; padding: 10px 18px 18px; }
+  html.embed .device { width: min(380px, 100%); margin: 0 auto; }
+  html.embed .side .eyebrow, html.embed .test { display: none; }
+  html.embed .hist div:nth-child(n+3) { display: none; }
   @media (max-width: 900px) { .boxwrap { grid-template-columns: 1fr; } .device { width: min(420px, 100%); margin: 0 auto; } }
 </style>
 </head>
@@ -85,6 +89,7 @@ JawabBox.onState((state, o) => {
 });
 
 $("tapon").onclick = () => { JawabBox.unlock(); $("tapon").remove(); };
+if (Jawab.embedded) { $("tapon").remove(); JawabBox.unlock(); }  // the page around it asks for the tap
 $("testBtn").onclick = () => { JawabBox.unlock(); if (orders[0]) JawabBox.announce(orders[0]); };
 
 async function load() {

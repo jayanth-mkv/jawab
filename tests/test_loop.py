@@ -458,3 +458,19 @@ async def test_box_sound_is_chime_then_voice_and_never_fails(client, monkeypatch
     assert client.get("/api/orders/o-box/announce?voice=1").status_code == 503
     assert client.get("/api/orders/nope/announce").status_code == 404
     assert client.get("/box").status_code == 200
+
+
+def test_pitch_businesses_are_ready(client):
+    from app.agent import PromiseWatch
+
+    data = client.get("/api/businesses").json()
+    ids = [b["id"] for b in (data["businesses"] if isinstance(data, dict) else data)]
+    assert ids[:3] == ["sharma-packaging-indore", "smile-dental-indore", "style-cut-salon-indore"]
+    for bid, title in (("smile-dental-indore", "Dr. Kapoor"), ("style-cut-salon-indore", "Imran bhai")):
+        assert client.post(f"/api/business/{bid}").status_code == 200
+        st = client.get("/api/state").json()
+        assert st["profile"]["owner_title"] == title and st["profile"]["order_noun"] == "appointment" and st["facts"]
+        assert "phone_line" in st
+    client.post("/api/business/sharma-packaging-indore")
+    assert client.get("/stage").status_code == 200
+    assert PromiseWatch.PROMISE.search("main Imran bhai se pooch ke batata hoon")

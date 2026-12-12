@@ -225,7 +225,7 @@ class PromiseWatch:
     be waiting for consent; if the next spoken turn ends without a report, the call loop nudges the model.
     """
 
-    PROMISE = re.compile(r"(check|confirm|ask)\w*\s+with\s+(?!you\b|aap)(dr\.?\s*)?\w+|\w+\s*ji\s+se\s+(pooch|puch|confirm)|call\s+(you\s+)?back"
+    PROMISE = re.compile(r"(check|confirm|ask)\w*\s+with\s+(?!you\b|aap)(dr\.?\s*)?\w+|\w+\s*(ji|bhai|sir|madam)\s+se\s+(pooch|puch|confirm)|call\s+(you\s+)?back"
                          r"|call\s*back\s+kar|call\s+kar(ti|ungi|ugi)|wapas\s+call", re.I)
     # Sent only when the call loop saw the promise and no report since, so it leaves the model no way out.
     NUDGE = ("[SYSTEM, not the caller] You just told the caller you would confirm their question with the owner, "

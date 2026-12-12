@@ -74,7 +74,7 @@ def code_of(request: Request) -> str | None:
 
 # ---------------------------------------------------------------- pages
 
-for _page in ("try", "call", "owner", "dashboard", "demo", "box"):
+for _page in ("try", "call", "owner", "dashboard", "demo", "box", "stage"):
     def _make(page: str):
         async def _serve() -> FileResponse:
             return FileResponse(WEB / f"{page}.html", headers=REVALIDATE)
@@ -156,7 +156,7 @@ async def state(request: Request) -> dict:
     check_code(code_of(request))
     gaps = await store.list_gaps()
     return {"profile": PROFILE, "facts": await store.list_facts(), "gaps": gaps, "orders": await store.list_orders(),
-            "metrics": metrics(gaps)}
+            "metrics": metrics(gaps), "phone_line": config.PLIVO_NUMBER}
 
 
 @app.get("/api/events")
