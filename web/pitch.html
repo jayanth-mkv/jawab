@@ -130,6 +130,7 @@
   .step span { font-size: 19px; color: var(--mute); }
   .proof { position: absolute; right: 110px; top: 330px; width: 560px; display: grid; gap: 22px; }
   .proof div { background: var(--greenT); border-radius: 24px; padding: 24px 30px; display: flex; align-items: center; gap: 24px; }
+  .plan b.calls { color: var(--ink); font-weight: 800; }
   .proof b { font-size: 54px; color: var(--green); font-weight: 800; min-width: 170px; }
   .proof span { font-size: 23px; color: var(--ink); line-height: 1.3; }
 
@@ -481,10 +482,10 @@
     <div data-depth="0.35"><div class="kick rise">Pricing</div>
       <h2 class="rise" style="--d:1">One flat price. <em>Everything included.</em></h2></div>
     <div class="plans" data-depth="0.6">
-      <div class="plan rise" style="--d:2"><h3>Free pilot</h3><div class="p">₹0</div><span>30 days, 100 minutes</span></div>
-      <div class="plan rise" style="--d:3"><h3>Dukaan</h3><div class="p">₹999</div><span>for a solo owner, 150 minutes</span></div>
-      <div class="plan hot rise" style="--d:4"><h3>Vyapaar <span class="tag" style="background:var(--red); color:#fff; font-size:12px; margin-left:6px">Most popular</span></h3><div class="p">₹1,999</div><span>500 minutes, and every call still answered after that</span></div>
-      <div class="plan rise" style="--d:5"><h3>Factory</h3><div class="p">₹3,999</div><span>1,200 minutes, <b style="color:var(--ink)">Jawab Box free</b></span></div>
+      <div class="plan rise" style="--d:2"><h3>Free pilot</h3><div class="p">₹0</div><span>30 days, 100 minutes<br><b class="calls">about 65 calls</b></span></div>
+      <div class="plan rise" style="--d:3"><h3>Dukaan</h3><div class="p">₹999</div><span>for a solo owner, 150 minutes<br><b class="calls">about 100 calls</b></span></div>
+      <div class="plan hot rise" style="--d:4"><h3>Vyapaar <span class="tag" style="background:var(--red); color:#fff; font-size:12px; margin-left:6px">Most popular</span></h3><div class="p">₹1,999</div><span>500 minutes, and every call still answered after that<br><b class="calls">about 330 calls, 12 a day</b></span></div>
+      <div class="plan rise" style="--d:5"><h3>Factory</h3><div class="p">₹3,999</div><span>1,200 minutes, <b style="color:var(--ink)">Jawab Box free</b><br><b class="calls">about 800 calls</b></span></div>
     </div>
     <div style="margin-top:40px; font-size:24px; font-weight:800" class="rise" data-depth="0.9">What 500 minutes of answered calls costs a month</div>
     <div class="bars" data-depth="0.9">
@@ -495,7 +496,7 @@
       <div class="bar us" style="--d:10"><b style="color:var(--red)">Jawab Vyapaar<small>ready on day one</small></b><div class="rail"><div class="fill" style="--w:14%"></div><span class="val" style="left:calc(14% + 16px)">₹1,999, everything included</span></div></div>
     </div>
   </div>
-  <div class="src">Published per-minute prices × 500 minutes (Dec 2026): Ringg ₹6/min, Bolna ~₹5.5/min, Sarvam and CallMissed ₹3.5 to 4/min. Bars to scale (₹14,000 = full width). Striped: phone line, about ₹390 (Plivo), or the receptionist's range. Prices exclude GST.</div>
+  <div class="src">Published per-minute prices × 500 minutes (Dec 2026): Ringg ₹6/min, Bolna ~₹5.5/min, Sarvam and CallMissed ₹3.5 to 4/min. A call averages about 1.5 minutes. Bars to scale (₹14,000 = full width). Striped: phone line, about ₹390 (Plivo), or the receptionist's range. Prices exclude GST.</div>
   <aside class="note"><b>4:10 to 4:30</b> "One flat price. ₹1,999 a month gets the number, the calls, the AI and the website, and when the minutes run out it still picks up every call and takes the message. A receptionist costs four to six times that and takes one call at a time. The voice-AI platforms charge about the same for the AI alone, and you build the bot yourself."</aside>
 </section>
 
