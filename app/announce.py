@@ -29,7 +29,6 @@ TTS_MODEL, VOICE = "gemini-2.5-pro-tts", "Zephyr"
 STYLE = ("You are a shop counter speaker announcing good news. Say it LOUD, bright and excited, with a big happy smile, "
          "energetic and celebratory, like a cheerful announcer at a busy Indian market. Clear and punchy, not rushed.")
 
-_cache: dict[str, bytes] = {}
 _creds = None
 
 
@@ -97,19 +96,35 @@ def _wav(pcm: bytes) -> bytes:
     return buf.getvalue()
 
 
-async def announcement(order: dict[str, Any]) -> tuple[bytes, str]:
-    """(WAV bytes, text). Chime, a short pause, then the voice. The chime alone if the voice can't be made."""
-    lang, text = line_for(order)
-    if order["id"] in _cache:
-        return _cache[order["id"]], text
-    chime = _pcm(CHIME)
+_voices: dict[str, asyncio.Task] = {}
+
+
+async def _make_voice(lang: str, text: str, order_id: str) -> bytes | None:
     try:
-        voice = _loud(await _speak(lang, text))
+        return _loud(await _speak(lang, text))
     except Exception as exc:  # noqa: BLE001 -- the chime still tells the owner something arrived
-        log.warning("announcement for %s: no voice: %r", order["id"], exc)
-        return _wav(chime), text
-    audio = _wav(chime[: int(SR * 1.1) * 2] + b"\x00\x00" * int(SR * 0.15) + voice)
-    if len(_cache) > 100:
-        _cache.clear()
-    _cache[order["id"]] = audio
-    return audio, text
+        log.warning("announcement for %s: no voice: %r", order_id, exc)
+        _voices.pop(order_id, None)  # let a later request try again
+        return None
+
+
+def prepare(order: dict[str, Any]) -> asyncio.Task:
+    """Start making the voice as soon as the order is saved; later requests share this one job."""
+    if order["id"] not in _voices:
+        if len(_voices) > 100:
+            _voices.clear()
+        _voices[order["id"]] = asyncio.create_task(_make_voice(*line_for(order), order["id"]))
+    return _voices[order["id"]]
+
+
+async def announcement(order: dict[str, Any], chime: bool = True) -> tuple[bytes, str]:
+    """(WAV bytes, text): the chime, a short pause, then the voice; or the voice alone (chime=False), which pages
+    use after playing the chime themselves. Only the chime if no voice could be made."""
+    text = line_for(order)[1]
+    voice = await asyncio.shield(prepare(order))
+    ding = _pcm(CHIME)
+    if voice is None:
+        return _wav(ding), text
+    if not chime:
+        return _wav(voice), text
+    return _wav(ding[: int(SR * 1.1) * 2] + b"\x00\x00" * int(SR * 0.15) + voice), text

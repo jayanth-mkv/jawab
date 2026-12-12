@@ -190,13 +190,14 @@ async def reset(request: Request) -> dict:
 
 
 @app.get("/api/orders/{order_id}/announce")
-async def announce_order(order_id: str, request: Request) -> Response:
-    """The Jawab Box sound for an order: chime, then "Naya order aaya hai! ..." (WAV). <audio> sends ?code=."""
+async def announce_order(order_id: str, request: Request, voice: int = 0) -> Response:
+    """The Jawab Box sound for an order: chime, then "Naya order aaya hai! ..." (WAV); ?voice=1 for the voice
+    alone (pages play the chime at once and this when it is ready). <audio> sends ?code=."""
     check_code(code_of(request))
     order = next((o for o in await store.list_orders() if o["id"] == order_id), None)
     if not order:
         raise HTTPException(404, "order not found")
-    audio, text = await announcement(order)
+    audio, text = await announcement(order, chime=not voice)
     return Response(audio, media_type="audio/wav",
                     headers={"Cache-Control": "private, max-age=3600", "X-Announce-Text": quote(text)})
 

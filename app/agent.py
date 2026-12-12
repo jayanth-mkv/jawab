@@ -16,7 +16,7 @@ from google.adk.models import Gemini
 from google.adk.tools import ToolContext
 from google.genai import types
 
-from app import config, events
+from app import announce, config, events
 from app.business import PROFILE
 from app.intelligence import caller_context, suggest_answer
 from app.store import new_id, now, store
@@ -210,6 +210,7 @@ async def save_order(
     }
     await store.put_order(order)
     events.publish("order", order=order)
+    announce.prepare(order)  # the Box's voice is ready by the time the chime ends
     return {"status": "order_saved", "order_id": order["id"],
             "next": f"Tell the caller it is noted and {PROFILE['owner_title']}'s team will call back to "
                     f"{PROFILE.get('order_followup', 'confirm')}. Then ask if they need anything else."}

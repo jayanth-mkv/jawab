@@ -20,22 +20,24 @@ const JawabBox = (() => {
     });
   }
 
-  function playOne(order) {
-    return new Promise((done) => {
-      const url = `/api/orders/${order.id}/announce?code=${encodeURIComponent(Jawab.code())}`;
-      const audio = new Audio(url);
-      audio.onplaying = () => onState("speaking", order);
-      audio.onended = () => done();
-      audio.onerror = async () => {  // no voice: the chime and the browser's own voice
-        onState("speaking", order);
-        const chime = new Audio("/static/box/chime.wav");
-        await chime.play().catch(() => {});
-        await new Promise((r) => setTimeout(r, 1100));
-        await speakFallback(`New ${order.kind || "order"}. ${order.quantity || ""} ${order.item || ""}`);
-        done();
-      };
-      audio.play().catch(() => audio.onerror());
+  const play = (audio) => new Promise((done) => {
+    audio.onended = audio.onerror = () => done(true);
+    audio.play().catch(() => done(false));
+  });
+
+  // The chime at once (a local file), the voice as soon as the server has it (it starts on the order).
+  async function playOne(order) {
+    onState("speaking", order);
+    const voice = new Audio(`/api/orders/${order.id}/announce?voice=1&code=${encodeURIComponent(Jawab.code())}`);
+    voice.preload = "auto";
+    const ready = new Promise((ok) => {
+      voice.oncanplaythrough = () => ok(true);
+      voice.onerror = () => ok(false);
+      setTimeout(() => ok(false), 20000);
     });
+    await play(new Audio("/static/box/chime.wav"));
+    if (await ready) await play(voice);
+    else await speakFallback(`${order.kind === "appointment" ? "Naya appointment" : "Naya order"}. ${order.quantity || ""} ${order.item || ""}`);
   }
 
   async function drain() {

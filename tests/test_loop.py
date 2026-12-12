@@ -440,16 +440,18 @@ async def test_box_sound_is_chime_then_voice_and_never_fails(client, monkeypatch
     async def voice(lang, text):
         return b"\x10\x00" * 24000  # 1 s of "voice"
     monkeypatch.setattr(announce, "_speak", voice)
-    announce._cache.clear()
+    announce._voices.clear()
     r = client.get("/api/orders/o-box/announce")
     assert r.status_code == 200 and r.headers["content-type"] == "audio/wav"
     with wave.open(io.BytesIO(r.content)) as w:
         assert w.getframerate() == 24000 and w.getnframes() / 24000 > 2.2  # chime + pause + voice
+    with wave.open(io.BytesIO(client.get("/api/orders/o-box/announce?voice=1").content)) as w:
+        assert w.getnframes() == 24000  # the voice alone
 
     async def no_voice(lang, text):
         raise RuntimeError("tts down")
     monkeypatch.setattr(announce, "_speak", no_voice)
-    announce._cache.clear()
+    announce._voices.clear()
     r = client.get("/api/orders/o-box/announce")
     assert r.status_code == 200 and r.headers["content-type"] == "audio/wav"  # the chime alone
     assert client.get("/api/orders/nope/announce").status_code == 404
