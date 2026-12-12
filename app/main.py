@@ -111,6 +111,15 @@ def pretty_number(number: str) -> str:
     return number
 
 
+def dial_form(number: str) -> str:
+    """How an Indian phone dials the number: 0 + area code + number, no "+91". Some phones add their own
+    prefix to a "+" number when it comes from a QR code; the national form avoids that."""
+    digits = re.sub(r"\D", "", number)
+    if len(digits) == 12 and digits.startswith("91"):
+        return "0" + digits[2:]
+    return re.sub(r"[^\d+]", "", number)
+
+
 def qr_svg(data: str) -> Response:
     import qrcode
     import qrcode.image.svg
@@ -136,7 +145,7 @@ async def pitch() -> HTMLResponse:
 async def pitch_qr_call() -> Response:
     if not config.PLIVO_NUMBER:
         raise HTTPException(404, "no phone line configured")
-    return qr_svg("tel:" + re.sub(r"[^\d+]", "", config.PLIVO_NUMBER))
+    return qr_svg("tel:" + dial_form(config.PLIVO_NUMBER))
 
 
 @app.get("/pitch/qr-try.svg")
