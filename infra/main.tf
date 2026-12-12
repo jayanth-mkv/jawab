@@ -139,6 +139,40 @@ resource "google_secret_manager_secret_version" "access_code" {
   secret_data = random_password.access_code.result
 }
 
+# Plivo keys, only when set (whether they are set is not secret; the values are).
+locals {
+  plivo_on = nonsensitive(var.plivo_auth_id != "" && var.plivo_auth_token != "")
+  plivo_secrets = local.plivo_on ? {
+    PLIVO_AUTH_ID    = { id = "jawab-plivo-auth-id", value = var.plivo_auth_id }
+    PLIVO_AUTH_TOKEN = { id = "jawab-plivo-auth-token", value = var.plivo_auth_token }
+  } : {}
+}
+
+resource "google_secret_manager_secret" "plivo" {
+  for_each  = nonsensitive(toset(keys(local.plivo_secrets)))
+  project   = google_project.this.project_id
+  secret_id = local.plivo_secrets[each.key].id
+  labels    = local.labels
+  replication {
+    auto {}
+  }
+  depends_on = [google_project_service.apis]
+}
+
+resource "google_secret_manager_secret_version" "plivo" {
+  for_each    = google_secret_manager_secret.plivo
+  secret      = each.value.id
+  secret_data = local.plivo_secrets[each.key].value
+}
+
+resource "google_secret_manager_secret_iam_member" "runtime_reads_plivo" {
+  for_each  = google_secret_manager_secret.plivo
+  project   = google_project.this.project_id
+  secret_id = each.value.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.runtime.email}"
+}
+
 # ------------------------------------------------------------------ runtime identity (least privilege)
 
 resource "google_service_account" "runtime" {
@@ -241,6 +275,25 @@ resource "google_cloud_run_v2_service" "jawab" {
           }
         }
       }
+      dynamic "env" {
+        for_each = google_secret_manager_secret.plivo
+        content {
+          name = env.key
+          value_source {
+            secret_key_ref {
+              secret  = env.value.secret_id
+              version = "latest"
+            }
+          }
+        }
+      }
+      dynamic "env" {
+        for_each = local.plivo_on ? [var.plivo_number] : []
+        content {
+          name  = "PLIVO_NUMBER"
+          value = env.value
+        }
+      }
       startup_probe {
         http_get {
           path = "/health"
@@ -262,6 +315,8 @@ resource "google_cloud_run_v2_service" "jawab" {
     google_project_iam_member.runtime,
     google_secret_manager_secret_iam_member.runtime_reads_code,
     google_secret_manager_secret_version.access_code,
+    google_secret_manager_secret_version.plivo,
+    google_secret_manager_secret_iam_member.runtime_reads_plivo,
     google_firestore_database.default,
   ]
 }

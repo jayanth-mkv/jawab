@@ -47,3 +47,25 @@ variable "github_repo" {
   type        = string
   default     = "jayanth-mkv/jawab"
 }
+
+# Plivo: lets Jawab phone a caller back after they hung up. Put the values in terraform.tfvars (git-ignored).
+# Leave them empty and phone callbacks stay off (calls in, and same-call answers, still work).
+variable "plivo_auth_id" {
+  description = "Plivo Auth ID (console home page)."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "plivo_auth_token" {
+  description = "Plivo Auth Token (console home page)."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "plivo_number" {
+  description = "The Plivo number callbacks are made from, e.g. +918031278789."
+  type        = string
+  default     = "+918031278789"
+}
