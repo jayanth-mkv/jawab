@@ -503,7 +503,7 @@ def test_pitch_page_fills_number_and_code_from_settings(client, monkeypatch):
     assert "{{" not in page and "+91 98 0000 0001" in page and "/stage?code=test-code" in page
     assert client.get("/pitch/qr-call.svg").headers["content-type"].startswith("image/svg")
     from app.main import dial_form
-    assert dial_form("+91 98000 00001") == "+919800000001" and dial_form("9800000001") == "+919800000001"
+    assert dial_form("+91 98000 00001") == "09800000001" and dial_form("+14155550100") == "+14155550100"
     assert client.get("/pitch/qr-try.svg").status_code == 200
     assert client.get("/static/pitch/story/story_dentist.jpg").status_code == 200
     monkeypatch.setattr(config, "PLIVO_NUMBER", "")
