@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import audioop  # stdlib through 3.12 (the image); resamples Gemini's 24 kHz voice for the phone
+import base64
 import html
 import json
 import logging
@@ -11,10 +13,11 @@ import statistics
 import time
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 
 import httpx
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from google.adk.agents import LiveRequestQueue
 from google.adk.agents.run_config import RunConfig, StreamingMode
@@ -349,22 +352,133 @@ def callback_state(gap: dict, fact: dict | None) -> dict:
     }
 
 
+class BrowserLine:
+    """The /call page: binary frames are PCM16 audio (16 kHz up, 24 kHz down), text frames JSON control/events."""
+
+    def __init__(self, ws: WebSocket) -> None:
+        self.ws = ws
+
+    async def receive(self) -> bytes | dict | None:
+        msg = await self.ws.receive()
+        if msg.get("type") == "websocket.disconnect":
+            return None
+        if (data := msg.get("bytes")) is not None:
+            return data
+        return json.loads(msg.get("text") or "{}")
+
+    async def send_audio(self, pcm24: bytes) -> None:
+        await self.ws.send_bytes(pcm24)
+
+    async def send(self, msg: dict) -> None:
+        await self.ws.send_text(json.dumps(msg))
+
+
+class PlivoLine:
+    """A real phone call: Plivo bidirectional audio stream, linear PCM 16 kHz both ways.
+
+    Closing the WebSocket ends the stream, and with no XML after <Stream> Plivo hangs up the call.
+    """
+
+    def __init__(self, ws: WebSocket) -> None:
+        self.ws, self.stream_id, self.resample = ws, "", None
+        self.played = asyncio.Event()
+
+    async def start(self) -> dict:
+        while True:
+            msg = await self.ws.receive()
+            if msg.get("type") == "websocket.disconnect":
+                raise WebSocketDisconnect()
+            d = json.loads(msg.get("text") or "{}")
+            if d.get("event") == "start":
+                self.stream_id = d["start"].get("streamId", "")
+                return d["start"]
+
+    async def receive(self) -> bytes | dict | None:
+        while True:
+            msg = await self.ws.receive()
+            if msg.get("type") == "websocket.disconnect":
+                return None
+            d = json.loads(msg.get("text") or "{}")
+            ev = d.get("event")
+            if ev == "media":
+                return base64.b64decode(d["media"]["payload"])
+            if ev == "playedStream":
+                self.played.set()
+            if ev == "stop":
+                return None
+
+    async def send_audio(self, pcm24: bytes) -> None:
+        pcm16, self.resample = audioop.ratecv(pcm24, 2, 1, 24000, 16000, self.resample)
+        for i in range(0, len(pcm16), 8000):  # ~0.25 s per message, well under Plivo's 64 KB limit
+            await self.ws.send_text(json.dumps({"event": "playAudio", "media": {
+                "contentType": "audio/x-l16", "sampleRate": 16000,
+                "payload": base64.b64encode(pcm16[i:i + 8000]).decode()}}))
+
+    async def send(self, msg: dict) -> None:
+        if msg["type"] == "interrupted":  # the caller talked over Jawab: drop what is queued
+            self.resample = None
+            await self.ws.send_text(json.dumps({"event": "clearAudio", "streamId": self.stream_id}))
+        elif msg["type"] == "agent_hangup":  # let the goodbye finish playing, then hang up
+            self.played.clear()
+            await self.ws.send_text(json.dumps({"event": "checkpoint", "streamId": self.stream_id, "name": "bye"}))
+            try:
+                await asyncio.wait_for(self.played.wait(), timeout=15)
+            except TimeoutError:
+                pass
+
+
 @app.websocket("/ws/call")
 async def call(ws: WebSocket) -> None:
-    """Browser <-> Gemini Live bridge. Binary frames: PCM16 audio. Text frames: JSON control/events."""
+    """Browser <-> Gemini Live bridge."""
     params = ws.query_params
     # Accept first so the browser receives the 4401 close code (a pre-accept close is just a 403 to the client).
     await ws.accept()
     if config.ACCESS_CODE and params.get("code") != config.ACCESS_CODE:
         await ws.close(code=4401, reason="access code required")
         return
+    await run_call(BrowserLine(ws), ws, params.get("call_id") or new_id(), params.get("mode", "inbound"), params.get("gap", ""))
 
-    mode = params.get("mode", "inbound")
-    call_id = params.get("call_id") or new_id()
+
+@app.api_route("/plivo/answer", methods=["GET", "POST"])
+async def plivo_answer(request: Request) -> Response:
+    """Plivo answer_url: stream the call's audio to /ws/plivo. Configure it as .../plivo/answer?code=ACCESS_CODE."""
+    check_code(request.query_params.get("code"))
+    form = dict(await request.form()) if request.method == "POST" else dict(request.query_params)
+    base = (config.PUBLIC_BASE_URL or str(request.base_url)).rstrip("/")
+    ws_url = base.replace("https://", "wss://", 1).replace("http://", "ws://", 1) + "/ws/plivo?" + urlencode(
+        {"code": config.ACCESS_CODE, "from": str(form.get("From", "")), "call": str(form.get("CallUUID", ""))})
+    xml = ('<?xml version="1.0" encoding="UTF-8"?>\n<Response>\n'
+           '  <Stream bidirectional="true" keepCallAlive="true" contentType="audio/x-l16;rate=16000">'
+           f"{html.escape(ws_url)}</Stream>\n</Response>")
+    return Response(xml, media_type="application/xml")
+
+
+@app.websocket("/ws/plivo")
+async def plivo_call(ws: WebSocket) -> None:
+    """Plivo <-> Gemini Live bridge for a real phone call."""
+    params = ws.query_params
+    await ws.accept()
+    if config.ACCESS_CODE and params.get("code") != config.ACCESS_CODE:
+        await ws.close(code=1008)
+        return
+    line = PlivoLine(ws)
+    try:
+        start = await line.start()
+    except WebSocketDisconnect:
+        return
+    call_id = "ph-" + (params.get("call") or start.get("callId") or new_id())[:12]
+    await run_call(line, ws, call_id, "inbound", "", caller_number=params.get("from", ""))
+
+
+async def run_call(line: BrowserLine | PlivoLine, ws: WebSocket, call_id: str, mode: str, gap_id: str,
+                   caller_number: str = "") -> None:
+    """One caller <-> one Gemini Live session. Every call gets its own session, so calls run side by side."""
+    channel = "phone" if isinstance(line, PlivoLine) else "web"
     facts = await store.list_facts()
-    state: dict[str, Any] = {"call_id": call_id, "mode": mode, "facts_text": format_facts(facts)}
+    state: dict[str, Any] = {"call_id": call_id, "mode": mode, "facts_text": format_facts(facts),
+                             "caller_number": caller_number}
     callback_gap = None
-    if mode == "callback" and (callback_gap := await store.get_gap(params.get("gap", ""))):
+    if mode == "callback" and (callback_gap := await store.get_gap(gap_id)):
         state.update(callback_state(callback_gap, await store.get_fact(callback_gap.get("fact_id") or "")))
     session = await session_service.create_session(app_name=APP_NAME, user_id=f"caller-{call_id}", state=state)
 
@@ -382,8 +496,8 @@ async def call(ws: WebSocket) -> None:
     transcript = events.open_call_transcript(call_id)  # attached to any gap reported on this call
     started = time.perf_counter()
     first_audio_ms: list[float] = []
-    await ws.send_text(json.dumps({"type": "session", "call_id": call_id, "mode": mode}))
-    events.publish("call", call_id=call_id, status="started", mode=mode)
+    await line.send({"type": "session", "call_id": call_id, "mode": mode})
+    events.publish("call", call_id=call_id, status="started", mode=mode, channel=channel)
 
     if callback_gap:
         advance(callback_gap, "called_back")
@@ -393,27 +507,28 @@ async def call(ws: WebSocket) -> None:
         lrq.send_content(types.Content(role="user", parts=[types.Part(text="[CALL_CONNECTED] The customer picked up. Speak now.")]))
     else:
         # The business picks up with a greeting, so the caller never hears dead air.
-        lrq.send_content(types.Content(role="user", parts=[types.Part(text="[CALL_CONNECTED] Incoming call. Answer the phone now.")]))
+        who = (f" The caller's phone number is {caller_number}: when taking an order, confirm this number for the "
+               "callback instead of asking for one.") if caller_number else ""
+        lrq.send_content(types.Content(role="user", parts=[types.Part(
+            text=f"[CALL_CONNECTED] Incoming call. Answer the phone now.{who}")]))
 
     async def upstream() -> None:
         while True:
-            msg = await ws.receive()
-            if msg.get("type") == "websocket.disconnect":
+            item = await line.receive()
+            if item is None:
                 raise WebSocketDisconnect()
-            if (data := msg.get("bytes")) is not None:
-                lrq.send_realtime(types.Blob(data=data, mime_type="audio/pcm;rate=16000"))
-            elif (text := msg.get("text")) is not None:
-                ctrl = json.loads(text)
-                if ctrl.get("type") == "hangup":
-                    return
-                if ctrl.get("type") == "text":
-                    transcript.said("caller", ctrl["text"])
-                    lrq.send_content(types.Content(role="user", parts=[types.Part(text=ctrl["text"])]))
+            if isinstance(item, bytes):
+                lrq.send_realtime(types.Blob(data=item, mime_type="audio/pcm;rate=16000"))
+            elif item.get("type") == "hangup":
+                return
+            elif item.get("type") == "text":
+                transcript.said("caller", item["text"])
+                lrq.send_content(types.Content(role="user", parts=[types.Part(text=item["text"])]))
 
     ending = asyncio.Event()  # set when the agent calls end_call
 
     async def hang_up_for_agent(reason: str) -> None:
-        await ws.send_text(json.dumps({"type": "agent_hangup", "reason": reason}))
+        await line.send({"type": "agent_hangup", "reason": reason})
 
     promises = PromiseWatch()  # a promise to check with Ritu ji must come with a reported question
 
@@ -428,23 +543,23 @@ async def call(ws: WebSocket) -> None:
             if event.input_transcription and event.input_transcription.text:
                 user_turn_at = user_turn_at or time.perf_counter()
                 transcript.add("caller", event.input_transcription.text, bool(event.input_transcription.finished))
-                await ws.send_text(json.dumps({"type": "caller_text", "text": event.input_transcription.text,
-                                               "final": bool(event.input_transcription.finished)}))
+                await line.send({"type": "caller_text", "text": event.input_transcription.text,
+                                 "final": bool(event.input_transcription.finished)})
             if event.output_transcription and event.output_transcription.text:
                 transcript.add("agent", event.output_transcription.text, bool(event.output_transcription.finished))
                 promises.agent_said(event.output_transcription.text)
-                await ws.send_text(json.dumps({"type": "agent_text", "text": event.output_transcription.text,
-                                               "final": bool(event.output_transcription.finished)}))
+                await line.send({"type": "agent_text", "text": event.output_transcription.text,
+                                 "final": bool(event.output_transcription.finished)})
             if event.content and event.content.parts:
                 for part in event.content.parts:
                     if part.inline_data and part.inline_data.data and (part.inline_data.mime_type or "").startswith("audio/"):
                         if user_turn_at is not None:
                             first_audio_ms.append((time.perf_counter() - user_turn_at) * 1000)
-                            await ws.send_text(json.dumps({"type": "latency", "ms": round(first_audio_ms[-1])}))
+                            await line.send({"type": "latency", "ms": round(first_audio_ms[-1])})
                             user_turn_at = None
-                        await ws.send_bytes(part.inline_data.data)
+                        await line.send_audio(part.inline_data.data)
             for fc in event.get_function_calls() or []:
-                await ws.send_text(json.dumps({"type": "tool", "name": fc.name, "args": fc.args}))
+                await line.send({"type": "tool", "name": fc.name, "args": fc.args})
                 if fc.name in ("report_unanswered_question", "save_order"):
                     promises.report()  # "Ritu ji will call you back" is expected after either one
                 if fc.name == "end_call":
@@ -452,18 +567,18 @@ async def call(ws: WebSocket) -> None:
                     ending.set()
             if event.interrupted:
                 transcript.end_turn()
-                await ws.send_text(json.dumps({"type": "interrupted"}))
+                await line.send({"type": "interrupted"})
             if event.turn_complete:
                 transcript.end_turn()
                 user_turn_at = None
-                await ws.send_text(json.dumps({"type": "turn_complete"}))
+                await line.send({"type": "turn_complete"})
                 if ending.is_set():  # goodbye has been fully generated: hang up
                     await hang_up_for_agent(end_reason)
                     return
                 if promises.turn_complete():
                     log.info("call %s: callback promised without a report; nudging the agent", call_id)
                     lrq.send_content(types.Content(role="user", parts=[types.Part(text=PromiseWatch.NUDGE)]))
-                    await ws.send_text(json.dumps({"type": "nudge", "reason": "promise_without_report"}))
+                    await line.send({"type": "nudge", "reason": "promise_without_report"})
 
     async def owner_answers() -> None:
         while True:
@@ -473,7 +588,7 @@ async def call(ws: WebSocket) -> None:
             lrq.send_content(types.Content(role="user", parts=[types.Part(
                 text=f"[OWNER_ANSWER] Question: {f['question']} Answer from Ritu ji: {f['answer']} "
                      "Tell the caller now, in the language you are using with them.")]))
-            await ws.send_text(json.dumps({"type": "owner_answer", "fact": f}))
+            await line.send({"type": "owner_answer", "fact": f})
 
     async def end_watchdog() -> None:
         # If the model never sends turn_complete after end_call, hang up anyway.
@@ -483,7 +598,7 @@ async def call(ws: WebSocket) -> None:
 
     async def timer() -> None:
         await asyncio.sleep(config.MAX_CALL_SECONDS)
-        await ws.send_text(json.dumps({"type": "time_limit"}))
+        await line.send({"type": "time_limit"})
 
     tasks = [asyncio.create_task(c) for c in (upstream(), downstream(), owner_answers(), end_watchdog(), timer())]
     try:
@@ -497,7 +612,7 @@ async def call(ws: WebSocket) -> None:
         lrq.close()
         events.close_call_inbox(call_id)
         events.close_call_transcript(call_id)
-        events.publish("call", call_id=call_id, status="ended",
+        events.publish("call", call_id=call_id, status="ended", channel=channel,
                        seconds=round(time.perf_counter() - started),
                        median_first_audio_ms=round(statistics.median(first_audio_ms)) if first_audio_ms else None)
         try:

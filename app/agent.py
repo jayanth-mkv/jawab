@@ -154,7 +154,8 @@ async def save_order(
         "id": new_id(), "call_id": call_id, "status": "new", "created_at": now(),
         "product": product.strip()[:120], "quantity": quantity.strip()[:40], "details": details.strip()[:300],
         "delivery_city": delivery_city.strip()[:60], "needed_by": needed_by.strip()[:60],
-        "buyer": buyer.strip()[:80], "callback_number": callback_number.strip()[:30],
+        "buyer": buyer.strip()[:80],
+        "callback_number": (callback_number.strip() or tool_context.state.get("caller_number", ""))[:30],
     }
     await store.put_order(order)
     events.publish("order", order=order)

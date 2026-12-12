@@ -157,3 +157,18 @@ follows `DESIGN.md`.
 uv run --with playwright --with opencv-python --with numpy python -m bench.record_demo record --base https://... --code XXXX
 uv run --with opencv-python --with numpy --with pillow python -m bench.record_demo compose
 ```
+
+## Phone calls (Plivo)
+
+Real phone calls use the same bridge as the browser call: Plivo streams the call's audio (linear PCM,
+16 kHz, both ways) to `/ws/plivo`, and each call gets its own Gemini Live session, so several calls are
+answered at once.
+
+1. In the Plivo console, create an Application with **Answer URL**
+   `https://<service-url>/plivo/answer?code=<ACCESS_CODE>` (method POST).
+2. Attach a phone number to that Application.
+3. Call the number. The caller's number (caller ID) is used as the callback number for orders.
+
+When Jawab says goodbye it waits for the audio to finish playing, then closes the stream, which hangs up.
+For a live demo, keep one instance warm so the first call doesn't wait for a cold start:
+`gcloud run services update jawab --region us-central1 --min-instances 1` (set it back to 0 afterwards).

@@ -237,3 +237,31 @@ def test_access_code_gates_api(monkeypatch, client):
     assert client.get("/api/state").status_code == 401
     assert client.get("/api/state", headers={"x-access-code": "secret"}).status_code == 200
     assert client.get("/site").status_code == 200  # the public website stays open
+
+
+def test_plivo_answer_streams_the_call_to_our_websocket(client):
+    r = client.post("/plivo/answer", data={"From": "919826012345", "CallUUID": "abc-123", "To": "917314001234"})
+    assert r.status_code == 200 and r.headers["content-type"].startswith("application/xml")
+    assert 'bidirectional="true"' in r.text and 'contentType="audio/x-l16;rate=16000"' in r.text
+    assert "/ws/plivo?" in r.text and "from=919826012345&amp;call=abc-123" in r.text
+
+
+@pytest.mark.anyio
+async def test_plivo_line_sends_16k_audio_and_clears_on_interrupt():
+    import base64
+
+    from app.main import PlivoLine
+
+    sent = []
+
+    class FakeWS:
+        async def send_text(self, t):
+            sent.append(json.loads(t))
+
+    line = PlivoLine(FakeWS())
+    line.stream_id = "s1"
+    await line.send_audio(b"\x00\x01" * 2400)  # 0.1 s at 24 kHz
+    assert sent[0]["event"] == "playAudio" and sent[0]["media"]["sampleRate"] == 16000
+    assert abs(len(base64.b64decode(sent[0]["media"]["payload"])) - 3200) <= 4  # 0.1 s at 16 kHz
+    await line.send({"type": "interrupted"})
+    assert sent[-1] == {"event": "clearAudio", "streamId": "s1"}
