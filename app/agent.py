@@ -162,10 +162,14 @@ async def report_unanswered_question(
     call_id = tool_context.state.get("call_id", "")
     same = lambda a, b: re.sub(r"\W+", " ", a).strip().lower() == re.sub(r"\W+", " ", b).strip().lower()  # noqa: E731
     for old in await store.list_gaps():  # the model sometimes reports the same question again on a quiet line
-        if call_id and old.get("call_id") == call_id and old.get("status") == "open" and (
+        if call_id and old.get("call_id") == call_id and (
                 same(old["question"], question_en) or same(old.get("caller_words", ""), caller_words)):
-            return {"status": "already_reported", "gap_id": old["id"],
-                    "next": "The owner already has this question. Do not report it again or repeat your promise."}
+            if old.get("status") == "open":
+                return {"status": "already_reported", "gap_id": old["id"],
+                        "next": "The owner already has this question. Do not report it again or repeat your promise."}
+            return {"status": "already_answered", "gap_id": old["id"],
+                    "next": "The owner already answered this and you told the caller. Do not report it again; "
+                            "ask if they need anything else."}
     gap = {
         "id": new_id(), "question": question_en, "caller_words": caller_words,
         "callback_consent": bool(callback_consent), "call_id": call_id,

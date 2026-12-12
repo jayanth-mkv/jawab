@@ -595,3 +595,8 @@ def test_same_question_twice_on_one_call_makes_one_card():
     r3 = asyncio.run(report_unanswered_question("Do you deliver on Sunday?", "Sunday delivery?", True, ctx))
     assert r2["status"] == "already_reported" and r2["gap_id"] == r1["gap_id"] and r3["status"] == "owner_notified"
     assert len([g for g in asyncio.run(store.list_gaps()) if g["call_id"] == "call-dup"]) == 2
+    g = asyncio.run(store.get_gap(r1["gap_id"]))
+    g["status"] = "called_back"
+    asyncio.run(store.put_gap(g))
+    r4 = asyncio.run(report_unanswered_question("How much is courier in Indore?", "Courier kitna?", True, ctx))
+    assert r4["status"] == "already_answered"  # answered already: still no second card
