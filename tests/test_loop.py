@@ -103,7 +103,7 @@ async def test_callback_speaks_the_language_the_caller_chose(client):
     from app.main import callback_state
 
     async def fake_context(*_):
-        return CallerContext(caller_language="English", context="Birthday party tonight.")
+        return CallerContext(caller_language="English", asked_language="English", context="Birthday party tonight.")
     agent.caller_context = fake_context  # the enrichment's text-model calls, offline
 
     async def no_suggestion(*_):
@@ -119,8 +119,9 @@ async def test_callback_speaks_the_language_the_caller_chose(client):
     assert state["callback_language"] == "English"
     text = instruction(SimpleNamespace(state={"mode": "callback", **state}))
     assert "Speak English from your very first word" in text
-    # A gap without a recorded language keeps the old Hinglish default.
-    assert callback_state(make_gap(), None)["callback_language"] == "Hindi mixed with English"
+    # Speaking some English is not asking for it: the business's language (Hindi) stays the default.
+    assert callback_state(make_gap(caller_language="English"), None)["callback_language"] == "Hindi"
+    assert "speak Hindi for the whole call" in instruction(SimpleNamespace(state={"facts_text": "-"}))
 
 
 def test_transcript_merges_streamed_chunks_into_lines():
@@ -280,7 +281,7 @@ async def test_phone_caller_who_hung_up_is_dialled_back(client, monkeypatch):
 
     monkeypatch.setattr(config, "PLIVO_AUTH_ID", "MAID")
     monkeypatch.setattr(config, "PLIVO_AUTH_TOKEN", "tok")
-    monkeypatch.setattr(config, "PLIVO_NUMBER", "+91 80 3127 8789")
+    monkeypatch.setattr(config, "PLIVO_NUMBER", "+91 80 0000 0002")
     seen = {}
 
     def handler(req: httpx.Request) -> httpx.Response:
@@ -293,11 +294,11 @@ async def test_phone_caller_who_hung_up_is_dialled_back(client, monkeypatch):
     await store.put_gap(gap)
     await m.dial_back(gap["id"])
     assert seen["url"] == "https://api.plivo.com/v1/Account/MAID/Call/"
-    assert seen["body"]["from"] == "918031278789" and seen["body"]["to"] == "919826012345"
+    assert seen["body"]["from"] == "918000000002" and seen["body"]["to"] == "919826012345"
     assert "mode=callback" in seen["body"]["answer_url"] and f"gap={gap['id']}" in seen["body"]["answer_url"]
     assert (await store.get_gap(gap["id"]))["callback_dial"]["status"] == "dialing"
     # Plivo then asks for the call's XML: the customer is "To", and the stream runs in callback mode.
-    r = client.post(f"/plivo/answer?mode=callback&gap={gap['id']}", data={"From": "918031278789", "To": "919826012345"})
+    r = client.post(f"/plivo/answer?mode=callback&gap={gap['id']}", data={"From": "918000000002", "To": "919826012345"})
     assert "from=919826012345" in r.text and "mode=callback" in r.text
 
 
@@ -348,3 +349,64 @@ def test_each_business_gets_its_own_prompt_facts_and_data(client):
     finally:
         client.post("/api/business/sharma-packaging-indore")
     assert client.get("/api/state").json()["profile"]["name"] == "Sharma Packaging"
+
+
+def test_this_number_means_the_callers_own_line():
+    from app.agent import own_number
+
+    assert own_number("isi number pe", "+919800000001") == "+919800000001"
+    assert own_number("this number", "") == "this line"
+    assert own_number("98260 12345", "+919800000001") == "98260 12345"
+
+
+def test_silence_asks_then_says_goodbye_but_waits_longer_on_hold(monkeypatch):
+    from app import main as m
+
+    clock = [1000.0]
+    monkeypatch.setattr(m.time, "monotonic", lambda: clock[0])
+    q = m.Silence()
+    clock[0] += 14
+    assert q.check() == ""
+    clock[0] += 2
+    assert "still there" in q.check()
+    clock[0] += 13
+    assert q.check().startswith(m.Silence.GOODBYE)
+    hold = m.Silence()
+    hold.waiting = True
+    clock[0] += 20
+    assert hold.check() == ""  # holding for the owner: not yet
+    clock[0] += 15
+    assert "still checking" in hold.check()
+
+
+@pytest.mark.anyio
+async def test_a_returning_caller_is_remembered(client):
+    from app.main import caller_history
+
+    await store.put_call({"id": "c1", "caller_key": "9800000001", "created_at": now() - 3600,
+                          "lines": [{"who": "caller", "text": "Do you have 5-ply boxes?"},
+                                    {"who": "agent", "text": "Yes, 45 to 55 rupees."}]})
+    await store.put_gap(make_gap(caller_key="9800000001", question="Is 30 days' credit possible?"))
+    await store.put_order({"id": "o1", "caller_key": "9800000001", "created_at": now(), "kind": "order",
+                           "item": "3-ply boxes", "quantity": "2,000", "place": "Bhopal", "when": "",
+                           "customer": "Test Buyer", "callback_number": "98000 00009"})
+    h = await caller_history("9800000001")
+    assert "Test Buyer" in h and "2,000 3-ply boxes for Bhopal" in h and "98000 00009" in h
+    from app.main import known_name
+    assert await known_name("9800000001") == "Test Buyer" and await known_name("someone-else") == ""
+    assert "Do you have 5-ply boxes?" in h and "Is 30 days' credit possible?" in h and "not answered yet" in h
+    assert await caller_history("someone-else") == ""
+
+
+def test_prompt_is_friendly_and_never_presses_for_details():
+    from types import SimpleNamespace
+
+    from app.agent import instruction
+
+    first = instruction(SimpleNamespace(state={"facts_text": "-"}))
+    assert "Value first" in first and "Never press for details" in first
+    assert "RETURNING CALLER" not in first and "Never ask for a phone number" in first  # web line, new caller
+    back = instruction(SimpleNamespace(state={"facts_text": "-", "caller_number": "+919800000001",
+                                              "history_text": "- Their order: 2,000 3-ply boxes (name: Test Buyer)"}))
+    assert "RETURNING CALLER" in back and "Test Buyer" in back and "Never ask again for what you already know" in back
+    assert "+919800000001" in back and "Ask for a number only if they say they want a different one" in back

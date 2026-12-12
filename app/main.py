@@ -272,7 +272,8 @@ async def owner_use_suggestion(gap_id: str, body: SuggestionBody, request: Reque
     if body.send:
         return await owner_confirm(gap_id, ConfirmBody(faq_question=sug["faq_question"], answer_en=sug["answer_en"],
                                                        answer_hi=sug.get("answer_hi", ""), suggested=True), request)
-    gap["draft"] = {"transcript": "Suggested from your confirmed facts", "answers_question": sug["coverage"] == "full",
+    gap["draft"] = {"transcript": "Suggested from your confirmed facts" if sug["coverage"] != "general"
+                    else "Suggested (general knowledge)", "answers_question": sug["coverage"] in ("full", "general"),
                     "answer_en": sug["answer_en"], "answer_hi": sug.get("answer_hi", ""),
                     "faq_question": sug["faq_question"], "details_missing": sug.get("missing", ""),
                     "extract_seconds": 0, "suggested": True}
@@ -433,7 +434,8 @@ def callback_state(gap: dict, fact: dict | None) -> dict:
     return {
         "callback_question": gap.get("caller_words") or gap["question"],
         "callback_answer": fact["answer"] if fact else "",
-        "callback_language": gap.get("caller_language") or "Hindi mixed with English",
+        # The business's language, unless the caller asked for another one on the first call.
+        "callback_language": gap.get("asked_language") or PROFILE.get("language", "Hindi"),
     }
 
 
@@ -521,7 +523,8 @@ async def call(ws: WebSocket) -> None:
     if config.ACCESS_CODE and params.get("code") != config.ACCESS_CODE:
         await ws.close(code=4401, reason="access code required")
         return
-    await run_call(BrowserLine(ws), ws, params.get("call_id") or new_id(), params.get("mode", "inbound"), params.get("gap", ""))
+    await run_call(BrowserLine(ws), ws, params.get("call_id") or new_id(), params.get("mode", "inbound"), params.get("gap", ""),
+                   caller_key="web-" + re.sub(r"[^a-zA-Z0-9-]", "", params.get("caller", ""))[:40] if params.get("caller") else "")
 
 
 @app.api_route("/plivo/answer", methods=["GET", "POST"])
@@ -537,7 +540,7 @@ async def plivo_answer(request: Request) -> Response:
         {"code": config.ACCESS_CODE, "from": caller, "call": str(form.get("CallUUID", "")),
          "mode": mode, "gap": request.query_params.get("gap", "")})
     xml = ('<?xml version="1.0" encoding="UTF-8"?>\n<Response>\n'
-           '  <Stream bidirectional="true" keepCallAlive="true" contentType="audio/x-l16;rate=16000">'
+           '  <Stream bidirectional="true" keepCallAlive="true" noiseCancellation="true" noiseCancellationLevel="80" contentType="audio/x-l16;rate=16000">'
            f"{html.escape(ws_url)}</Stream>\n</Response>")
     return Response(xml, media_type="application/xml")
 
@@ -560,13 +563,77 @@ async def plivo_call(ws: WebSocket) -> None:
     await run_call(line, ws, call_id, mode, params.get("gap", ""), caller_number=params.get("from", ""))
 
 
+class Silence:
+    """How long the line has been quiet (no caller speech, no agent audio), and what to tell the agent."""
+
+    ASK, END = 15, 12            # seconds: "are you still there?", then goodbye
+    HOLD_ASK, HOLD_END = 30, 60  # while the caller holds for the owner's answer
+    GOODBYE = "[SILENCE] Still no answer."
+
+    def __init__(self) -> None:
+        self.last, self.asked, self.waiting = time.monotonic(), False, False
+
+    def heard(self) -> None:
+        self.last, self.asked = time.monotonic(), False
+
+    def spoke(self) -> None:
+        self.last = time.monotonic()
+
+    def check(self) -> str:
+        """'' (nothing to do) or a [SILENCE] message for the agent; the GOODBYE one ends the call."""
+        quiet = time.monotonic() - self.last
+        ask, end = (self.HOLD_ASK, self.HOLD_END) if self.waiting else (self.ASK, self.END)
+        if not self.asked and quiet >= ask:
+            self.asked, self.last = True, time.monotonic()
+            return ("[SILENCE] The caller is holding for the owner's answer. Briefly tell them you are still checking."
+                    if self.waiting else
+                    "[SILENCE] The caller has said nothing for a while. Ask once, very briefly, if they are still there.")
+        if self.asked and quiet >= end:
+            self.last = time.monotonic() + 3600  # once
+            return (self.GOODBYE + " In one short sentence say you will call them back"
+                    + (" with the owner's answer" if self.waiting else "")
+                    + ", say goodbye in their language, then call end_call.")
+        return ""
+
+
+async def caller_history(caller_key: str) -> str:
+    """What this caller talked about before (their last calls, questions and answers), for the agent."""
+    if not caller_key:
+        return ""
+    out = []
+    for c in await store.calls_of(caller_key, limit=3):
+        when = time.strftime("%d %b %H:%M", time.gmtime(c["created_at"] + 19800))  # IST
+        lines = "\n".join(f"    {'Caller' if ln['who'] == 'caller' else 'You'}: {ln['text']}" for ln in c.get("lines", [])[-14:])
+        out.append(f"- Call on {when} IST:\n{lines}")
+    for o in [o for o in await store.list_orders() if o.get("caller_key") == caller_key][:3]:
+        bits = [o.get("quantity"), o.get("item"), o.get("place") and f"for {o['place']}", o.get("when") and f"by {o['when']}"]
+        who = [o.get("customer") and f"name: {o['customer']}",
+               any(ch.isdigit() for ch in o.get("callback_number", "")) and f"callback number: {o['callback_number']}"]
+        out.append(f"- Their {o.get('kind', 'order')}: " + " ".join(b for b in bits if b)
+                   + (f" ({', '.join(w for w in who if w)})" if any(who) else ""))
+    for g in [g for g in await store.list_gaps() if g.get("caller_key") == caller_key][:5]:
+        f = await store.get_fact(g["fact_id"]) if g.get("fact_id") else None
+        out.append(f"- They asked: {g['question']} -> " + (f"answered by the owner: {f['answer']}" if f else "owner has not answered yet"))
+    return "\n".join(out)
+
+
+async def known_name(caller_key: str) -> str:
+    """The name a returning caller gave on an earlier order, if any."""
+    if not caller_key:
+        return ""
+    return next((o["customer"] for o in await store.list_orders()
+                 if o.get("caller_key") == caller_key and o.get("customer")), "")
+
+
 async def run_call(line: BrowserLine | PlivoLine, ws: WebSocket, call_id: str, mode: str, gap_id: str,
-                   caller_number: str = "") -> None:
+                   caller_number: str = "", caller_key: str = "") -> None:
     """One caller <-> one Gemini Live session. Every call gets its own session, so calls run side by side."""
     channel = "phone" if isinstance(line, PlivoLine) else "web"
+    caller_key = caller_key or (re.sub(r"\D", "", caller_number)[-10:] if caller_number else "")
     facts = await store.list_facts()
     state: dict[str, Any] = {"call_id": call_id, "mode": mode, "facts_text": format_facts(facts),
-                             "caller_number": caller_number}
+                             "caller_number": caller_number, "caller_key": caller_key,
+                             "history_text": await caller_history(caller_key)}
     callback_gap = None
     if mode == "callback" and (callback_gap := await store.get_gap(gap_id)):
         state.update(callback_state(callback_gap, await store.get_fact(callback_gap.get("fact_id") or "")))
@@ -581,6 +648,14 @@ async def run_call(line: BrowserLine | PlivoLine, ws: WebSocket, call_id: str, m
         ),
         input_audio_transcription=types.AudioTranscriptionConfig(),
         output_audio_transcription=types.AudioTranscriptionConfig(),
+        # Noise: start a caller turn only on clear speech, and let short pauses pass without cutting them off.
+        realtime_input_config=types.RealtimeInputConfig(automatic_activity_detection=types.AutomaticActivityDetection(
+            start_of_speech_sensitivity=types.StartSensitivity.START_SENSITIVITY_LOW,
+            end_of_speech_sensitivity=types.EndSensitivity.END_SENSITIVITY_LOW,
+            prefix_padding_ms=200, silence_duration_ms=700)),
+        # Reliability: reconnect a dropped model connection inside the same call, and keep long calls in context.
+        session_resumption=types.SessionResumptionConfig(),
+        context_window_compression=types.ContextWindowCompressionConfig(sliding_window=types.SlidingWindow()),
     )
     inbox = events.open_call_inbox(call_id)
     transcript = events.open_call_transcript(call_id)  # attached to any gap reported on this call
@@ -597,8 +672,9 @@ async def run_call(line: BrowserLine | PlivoLine, ws: WebSocket, call_id: str, m
         lrq.send_content(types.Content(role="user", parts=[types.Part(text="[CALL_CONNECTED] The customer picked up. Speak now.")]))
     else:
         # The business picks up with a greeting, so the caller never hears dead air.
-        who = (f" The caller's phone number is {caller_number}: when taking an order, confirm this number for the "
-               "callback instead of asking for one.") if caller_number else ""
+        name = await known_name(caller_key)
+        who = (f" It is a returning caller, {name}: greet them warmly by name in your first sentence, like a regular."
+               if name else " It is a returning caller: greet them warmly, like a regular." if state["history_text"] else "")
         lrq.send_content(types.Content(role="user", parts=[types.Part(
             text=f"[CALL_CONNECTED] Incoming call. Answer the phone now.{who}")]))
 
@@ -612,10 +688,12 @@ async def run_call(line: BrowserLine | PlivoLine, ws: WebSocket, call_id: str, m
             elif item.get("type") == "hangup":
                 return
             elif item.get("type") == "text":
+                quiet.heard()
                 transcript.said("caller", item["text"])
                 lrq.send_content(types.Content(role="user", parts=[types.Part(text=item["text"])]))
 
     ending = asyncio.Event()  # set when the agent calls end_call
+    quiet = Silence()
 
     async def hang_up_for_agent(reason: str) -> None:
         await line.send({"type": "agent_hangup", "reason": reason})
@@ -632,6 +710,7 @@ async def run_call(line: BrowserLine | PlivoLine, ws: WebSocket, call_id: str, m
                     tr.text = ""  # e.g. the silent turn after a tool call: not a line for the screen
             if event.input_transcription and event.input_transcription.text:
                 user_turn_at = user_turn_at or time.perf_counter()
+                quiet.heard()
                 transcript.add("caller", event.input_transcription.text, bool(event.input_transcription.finished))
                 await line.send({"type": "caller_text", "text": event.input_transcription.text,
                                  "final": bool(event.input_transcription.finished)})
@@ -647,11 +726,14 @@ async def run_call(line: BrowserLine | PlivoLine, ws: WebSocket, call_id: str, m
                             first_audio_ms.append((time.perf_counter() - user_turn_at) * 1000)
                             await line.send({"type": "latency", "ms": round(first_audio_ms[-1])})
                             user_turn_at = None
+                        quiet.spoke()
                         await line.send_audio(part.inline_data.data)
             for fc in event.get_function_calls() or []:
                 await line.send({"type": "tool", "name": fc.name, "args": fc.args})
                 if fc.name in ("report_unanswered_question", "save_order"):
                     promises.report()  # "Ritu ji will call you back" is expected after either one
+                if fc.name == "report_unanswered_question":
+                    quiet.waiting = True  # the caller may hold the line for the owner's answer
                 if fc.name == "end_call":
                     end_reason = (fc.args or {}).get("reason", "")
                     ending.set()
@@ -675,6 +757,8 @@ async def run_call(line: BrowserLine | PlivoLine, ws: WebSocket, call_id: str, m
             item = await inbox.get()
             f = item["fact"]
             promises.owner_answer()
+            quiet.waiting = False
+            quiet.spoke()
             lrq.send_content(types.Content(role="user", parts=[types.Part(
                 text=f"[OWNER_ANSWER] Question: {f['question']} Answer from {PROFILE['owner_title']}: {f['answer']} "
                      "Tell the caller now, in the language you are using with them.")]))
@@ -686,11 +770,27 @@ async def run_call(line: BrowserLine | PlivoLine, ws: WebSocket, call_id: str, m
         await asyncio.sleep(8)
         await hang_up_for_agent("timeout after end_call")
 
+    async def silence_watch() -> None:
+        # Nobody talking: ask once if they are there, then say goodbye and hang up. Holding for the owner's
+        # answer is not silence to end on, so that wait is much longer.
+        while not ending.is_set():
+            await asyncio.sleep(1)
+            msg = quiet.check()
+            if not msg:
+                continue
+            log.info("call %s: %s", call_id, msg)
+            lrq.send_content(types.Content(role="user", parts=[types.Part(text=msg)]))
+            if msg.startswith(Silence.GOODBYE):
+                await asyncio.sleep(12)  # time for the goodbye; end_call normally ends the call first
+                if not ending.is_set():
+                    await hang_up_for_agent("caller silent")
+                return
+
     async def timer() -> None:
         await asyncio.sleep(config.MAX_CALL_SECONDS)
         await line.send({"type": "time_limit"})
 
-    tasks = [asyncio.create_task(c) for c in (upstream(), downstream(), owner_answers(), end_watchdog(), timer())]
+    tasks = [asyncio.create_task(c) for c in (upstream(), downstream(), owner_answers(), end_watchdog(), silence_watch(), timer())]
     try:
         done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         for t in done:
@@ -701,7 +801,14 @@ async def run_call(line: BrowserLine | PlivoLine, ws: WebSocket, call_id: str, m
             t.cancel()
         lrq.close()
         events.close_call_inbox(call_id)
+        lines = events.call_transcript(call_id, 40)
         events.close_call_transcript(call_id)
+        if caller_key and lines:  # remembered for this caller's next call
+            try:
+                await store.put_call({"id": call_id, "caller_key": caller_key, "channel": channel, "mode": mode,
+                                      "created_at": now() - (time.perf_counter() - started), "lines": lines[-40:]})
+            except Exception as exc:  # noqa: BLE001 -- memory is a bonus, never fail the hang-up
+                log.warning("call %s: not saved: %r", call_id, exc)
         events.publish("call", call_id=call_id, status="ended", channel=channel,
                        seconds=round(time.perf_counter() - started),
                        median_first_audio_ms=round(statistics.median(first_audio_ms)) if first_audio_ms else None)

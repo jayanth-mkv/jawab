@@ -126,7 +126,10 @@ async function connect(mode, gapId) {
   setState("connecting");
   $("status").textContent = mode === "callback" ? "Connecting callback…" : "Calling…";
   try { await startAudio(); } catch (e) { setState("idle"); $("status").textContent = "Microphone permission is needed"; $("callBtn").disabled = false; return; }
-  const q = new URLSearchParams({ code: Jawab.code(), mode });
+  // A stable id for this browser, so Jawab remembers this caller's earlier calls (like caller ID on a phone).
+  let caller = localStorage.getItem("jawab-caller");
+  if (!caller) { caller = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2)); localStorage.setItem("jawab-caller", caller); }
+  const q = new URLSearchParams({ code: Jawab.code(), mode, caller });
   if (gapId) q.set("gap", gapId);
   ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/call?${q}`);
   ws.binaryType = "arraybuffer";

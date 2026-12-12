@@ -38,8 +38,8 @@ class MemoryStore:
 
     def use(self, business_id: str) -> None:
         self.business_id = business_id
-        d = self._data.setdefault(business_id, {"profile": None, "facts": {}, "gaps": {}, "orders": {}})
-        self.facts, self.gaps, self.orders = d["facts"], d["gaps"], d["orders"]
+        d = self._data.setdefault(business_id, {"profile": None, "facts": {}, "gaps": {}, "orders": {}, "calls": {}})
+        self.facts, self.gaps, self.orders, self.calls = d["facts"], d["gaps"], d["orders"], d["calls"]
 
     async def get_profile(self) -> dict[str, Any] | None:
         return self._data[self.business_id]["profile"]
@@ -80,10 +80,18 @@ class MemoryStore:
         self.orders[order["id"]] = order
         return order
 
+    async def put_call(self, call: dict[str, Any]) -> None:
+        self.calls[call["id"]] = call
+
+    async def calls_of(self, caller_key: str, limit: int = 3) -> list[dict[str, Any]]:
+        mine = [c for c in self.calls.values() if c.get("caller_key") == caller_key]
+        return sorted(mine, key=lambda c: c["created_at"], reverse=True)[:limit]
+
     async def clear(self) -> None:
         self.facts.clear()
         self.gaps.clear()
         self.orders.clear()
+        self.calls.clear()
 
 
 class FirestoreStore:
@@ -100,6 +108,7 @@ class FirestoreStore:
         self.facts_col = self.root.collection("facts")
         self.gaps_col = self.root.collection("gaps")
         self.orders_col = self.root.collection("orders")
+        self.calls_col = self.root.collection("calls")
 
     async def get_profile(self) -> dict[str, Any] | None:
         snap = await self.root.get()
@@ -147,9 +156,16 @@ class FirestoreStore:
         await self.orders_col.document(order["id"]).set(order)
         return order
 
+    async def put_call(self, call: dict[str, Any]) -> None:
+        await self.calls_col.document(call["id"]).set(call)
+
+    async def calls_of(self, caller_key: str, limit: int = 3) -> list[dict[str, Any]]:
+        docs = [d.to_dict() async for d in self.calls_col.where("caller_key", "==", caller_key).stream()]
+        return sorted(docs, key=lambda c: c["created_at"], reverse=True)[:limit]
+
     async def clear(self) -> None:
         batch, n = self.db.batch(), 0
-        for col in (self.facts_col, self.gaps_col, self.orders_col):
+        for col in (self.facts_col, self.gaps_col, self.orders_col, self.calls_col):
             async for d in col.stream():
                 batch.delete(d.reference)
                 n += 1

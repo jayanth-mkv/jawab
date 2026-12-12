@@ -40,8 +40,12 @@ EXTRACT_PROMPT = """A customer of {name} ({city}) asked: "{question}"
 The customer's own words were: "{caller_words}"
 
 The attached audio (or typed text) is the owner's reply to that question. It may be in Hindi,
-English or a mix. Transcribe it, then turn ONLY what the owner said into a customer-facing answer.
-Do not add prices, times, areas or conditions the owner did not say."""
+English or a mix, short, casual or misspelled (e.g. "any ur wish" means "anything you wish").
+Transcribe it, then turn ONLY what the owner said into a customer-facing answer.
+Do not add prices, times, areas or conditions the owner did not say.
+Always fill answer_en and answer_hi when the owner said anything at all: phrase their reply as a full,
+polite sentence that fits the question (e.g. "You can pack any items you wish in it."). Leave them empty
+only if the recording is silent or unintelligible."""
 
 
 async def extract_fact(audio: bytes | None, mime_type: str, question: str, caller_words: str,
@@ -70,6 +74,8 @@ class CallerContext(BaseModel):
     caller_language: str = Field(description='The language the customer wants to be spoken to in: "English", "Hindi" '
                                              'or "Hindi-English mix". If they asked for a language, that one; otherwise '
                                              "the language of the customer's own lines (not the assistant's).")
+    asked_language: str = Field(description='The language the customer explicitly asked Jawab to speak ("English please" '
+                                            '-> "English"), or empty if they never asked.')
     context: str = Field(description="One short English sentence for the owner on what the customer is trying to do, "
                                      "e.g. \"Namkeen brand in Raipur; wants 5,000 printed boxes by 20 December.\" "
                                      "Only what the customer said. Empty if the question is all there is.")
@@ -101,9 +107,11 @@ async def caller_context(question: str, caller_words: str, transcript: list[dict
 
 class Suggestion(BaseModel):
     coverage: str = Field(description='"full" if the confirmed facts fully answer the question, "partial" if they '
-                                      'answer part of it, "none" if they do not help at all.')
-    answer_en: str = Field(description="A one or two sentence customer-facing answer in English, using ONLY the "
-                                       "numbered facts. Empty if coverage is none.")
+                                      'answer part of it, "general" if the facts do not help but the question is '
+                                      'general know-how any expert in this trade could answer (see rules), '
+                                      '"none" otherwise.')
+    answer_en: str = Field(description="A one or two sentence customer-facing answer in English. Empty if "
+                                       "coverage is none.")
     answer_hi: str = Field(description="The same answer in natural Hindi (Devanagari). Empty if coverage is none.")
     faq_question: str = Field(description="The customer's question as a clean FAQ question in English.")
     used: list[int] = Field(description="The numbers of the facts the answer uses.")
@@ -117,9 +125,15 @@ SUGGEST_PROMPT = """A customer of {name} ({city}) asked a question the phone ass
 These are the ONLY facts the owner has confirmed:
 {facts}
 
-Draft an answer the owner could send with one tap. Use ONLY the numbered facts: never add a price, date,
-place, term or promise that is not written there. If the facts cover only part of the question, answer that
-part and name the rest in "missing". If they don't help, coverage is "none"."""
+Draft an answer the owner could send with one tap.
+- Prefer the numbered facts. Never add a price, date, place, term, stock, availability or promise of this
+  business that is not written there. If the facts cover only part of the question, answer that part and
+  name the rest in "missing".
+- If the facts don't help, but the question is general trade know-how that does not depend on this
+  business's own prices, terms, stock, dates or policies (e.g. "what can I pack in a 3-ply box?",
+  "is a 5-ply box stronger?"), write a short, cautious, generally true answer with coverage "general" and
+  no fact numbers. The owner will check it before sending.
+- Otherwise coverage is "none"."""
 
 
 async def suggest_answer(question: str, caller_words: str, context: str, facts: list[dict]) -> Suggestion:

@@ -65,7 +65,7 @@ variable "plivo_auth_token" {
 }
 
 variable "plivo_number" {
-  description = "The Plivo number callbacks are made from, e.g. +918031278789."
+  description = "The Plivo number callbacks are made from, in E.164 form (e.g. +91XXXXXXXXXX)."
   type        = string
-  default     = "+918031278789"
+  default     = ""
 }

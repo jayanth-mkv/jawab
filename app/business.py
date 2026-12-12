@@ -15,7 +15,7 @@ from app.store import new_id, now, store
 
 # Profile fields (all strings unless noted):
 #   name, kind (what it is, for the agent), kind_short (one word for the UI), owner, owner_title (how staff and
-#   callers refer to the owner), initials, city, area, address, phone, hours, about, emoji, schema_type
+#   callers refer to the owner), language (what Jawab speaks by default, e.g. "Hindi"), initials, city, area, address, phone, hours, about, emoji, schema_type
 #   (schema.org type for the website), caller_role, order_noun ("order" / "appointment"),
 #   order_needed / order_optional (what to collect), order_followup (what the owner confirms on the callback),
 #   order_labels (dict: field -> label on the owner app), chips (list of demo questions for /call),
@@ -29,7 +29,7 @@ TEMPLATES: dict[str, dict[str, Any]] = {
             "address": "Plot 27, Sector C, Sanwer Road Industrial Area, Indore, Madhya Pradesh 452015",
             "phone": "+91 731 400 1234", "hours": "Monday to Saturday 9am to 7pm, closed Sunday",
             "about": "Corrugated boxes and printed cartons for food, pharma and e-commerce brands across Madhya Pradesh and Chhattisgarh.",
-            "emoji": "📦", "schema_type": "LocalBusiness", "caller_role": "buyer", "order_noun": "order",
+            "emoji": "📦", "schema_type": "LocalBusiness", "language": "Hindi", "caller_role": "buyer", "order_noun": "order",
             "order_needed": "product, quantity, delivery city, and a callback number",
             "order_optional": "size or printing details, date needed by, their name or company",
             "order_followup": "confirm the price and dispatch",
@@ -65,7 +65,7 @@ TEMPLATES: dict[str, dict[str, Any]] = {
             "address": "Shop 14, Scheme 54, Vijay Nagar, Indore, Madhya Pradesh 452010",
             "phone": "+91 731 400 5678", "hours": "Monday to Saturday 9am to 9pm, Sunday 10am to 6pm",
             "about": "Family-run bakery known for fresh cakes, eggless options and custom birthday cakes.",
-            "emoji": "🎂", "schema_type": "Bakery", "caller_role": "customer", "order_noun": "order",
+            "emoji": "🎂", "schema_type": "Bakery", "language": "Hindi", "caller_role": "customer", "order_noun": "order",
             "order_needed": "what they want, how much, pickup or delivery address, date and time, and a callback number",
             "order_optional": "flavour, message on the cake, eggless or not, their name",
             "order_followup": "confirm the order and the total",
@@ -96,7 +96,7 @@ TEMPLATES: dict[str, dict[str, Any]] = {
             "address": "2nd floor, Apollo Square, Old Palasia, Indore, Madhya Pradesh 452001",
             "phone": "+91 731 400 9012", "hours": "Monday to Saturday 10am to 1pm and 5pm to 8pm, closed Sunday",
             "about": "Family physician, child specialist and diagnostics under one roof in Palasia.",
-            "emoji": "🩺", "schema_type": "MedicalClinic", "caller_role": "patient", "order_noun": "appointment",
+            "emoji": "🩺", "schema_type": "MedicalClinic", "language": "Hindi", "caller_role": "patient", "order_noun": "appointment",
             "order_needed": "patient name, which doctor or service, preferred date and time, and a callback number",
             "order_optional": "patient age, reason for the visit in a few words, first visit or follow-up",
             "order_followup": "confirm the appointment slot",

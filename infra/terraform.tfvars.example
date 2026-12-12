@@ -4,4 +4,4 @@ billing_account = "XXXXXX-XXXXXX-XXXXXX"
 # Optional: phone callbacks through Plivo (console home page). Leave out to keep them off.
 # plivo_auth_id    = "MAXXXXXXXXXXXXXXXXXX"
 # plivo_auth_token = "..."
-# plivo_number     = "+918031278789"
+# plivo_number     = "+91XXXXXXXXXX"
