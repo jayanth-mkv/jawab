@@ -104,6 +104,46 @@ def faq_jsonld(facts: list[dict]) -> dict:
     }
 
 
+def pretty_number(number: str) -> str:
+    digits = re.sub(r"\D", "", number)
+    if len(digits) == 12 and digits.startswith("91"):
+        return f"+91 {digits[2:4]} {digits[4:8]} {digits[8:]}"
+    return number
+
+
+def qr_svg(data: str) -> Response:
+    import qrcode
+    import qrcode.image.svg
+
+    q = qrcode.QRCode(border=1, error_correction=qrcode.constants.ERROR_CORRECT_M)
+    q.add_data(data)
+    q.make(fit=True)
+    buf = qrcode.image.svg.SvgPathImage  # no Pillow needed
+    out = q.make_image(image_factory=buf).to_string()
+    return Response(out, media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/pitch")
+async def pitch() -> HTMLResponse:
+    """The finale deck. The call-in number and the demo code come from the server's settings, not the repo."""
+    page = (WEB / "pitch.html").read_text(encoding="utf-8")
+    page = page.replace("{{PHONE}}", html.escape(pretty_number(config.PLIVO_NUMBER) or "the Jawab number"))
+    page = page.replace("{{CODE}}", quote(config.ACCESS_CODE))
+    return HTMLResponse(page, headers=REVALIDATE)
+
+
+@app.get("/pitch/qr-call.svg")
+async def pitch_qr_call() -> Response:
+    if not config.PLIVO_NUMBER:
+        raise HTTPException(404, "no phone line configured")
+    return qr_svg("tel:" + re.sub(r"[^\d+]", "", config.PLIVO_NUMBER))
+
+
+@app.get("/pitch/qr-try.svg")
+async def pitch_qr_try() -> Response:
+    return qr_svg(f"{config.PUBLIC_BASE_URL}/try?code={quote(config.ACCESS_CODE)}")
+
+
 @app.get("/site", response_class=HTMLResponse, include_in_schema=False)
 async def site() -> HTMLResponse:
     """The business's public page. Published facts become visible FAQ + FAQPage JSON-LD."""

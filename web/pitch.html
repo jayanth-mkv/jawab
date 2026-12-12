@@ -1,0 +1,717 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jawab · Build 2036 finale</title>
+<style>
+  :root { --red: #D7191F; --red2: #ff2a2a; --ink: #15161A; --sub: #4A4F5C; --mute: #6B7280; --line: #E2E5EB; --tint: #F5F6F8;
+          --green: #188038; --greenT: #E6F4EA; --amber: #E37400; --amberT: #FEF3E2; --indigo: #1d1b4f; --saffron: #ff9a1f; --sand: #EEE6E0;
+          --ease: cubic-bezier(.65, 0, .2, 1); }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #fff; font-family: "Segoe UI", "Nirmala UI", Arial, sans-serif; color: var(--ink); }
+  /* The deck fills any window: one scale for everything, the 1920x1080 design centred, and the header and
+     red bar stretched edge to edge. */
+  #deck { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; overflow: hidden; background: #fff; }
+  #hdr { position: absolute; left: 0; right: 0; top: 0; height: 108px; background: #fff url("/static/pitch/header.jpg") center top / 1920px 108px no-repeat;
+         box-shadow: 0 8px 26px -8px rgba(0,0,0,.14); }
+  #redbar { position: absolute; left: 0; right: 0; bottom: 0; height: 24px; background: linear-gradient(90deg, #fe0000 calc(50% - 960px), #e00100 calc(50% + 960px)); z-index: 5; }
+  .slide { position: absolute; inset: 0; transition: transform 1s var(--ease), opacity 1s var(--ease); will-change: transform; }
+  .frame { position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px; margin: -540px 0 0 -960px; }
+  .s-title, .s-end { background: #fff; }
+  .s-title .bg, .s-end .bg { background-size: 1920px 1080px; }
+  .tline { position: absolute; left: 0; right: 0; top: calc(50% - 540px + 624px); height: 16px; background: linear-gradient(90deg, #fb0300 0 50%, #e60000 50% 100%); }
+  .slide.far { visibility: hidden; }
+  .slide .bg { position: absolute; inset: 0; background: center / cover no-repeat; }
+  [data-depth] { transition: transform 1.15s var(--ease); will-change: transform; }
+  .in { position: absolute; left: 110px; right: 110px; top: 150px; bottom: 70px; display: flex; flex-direction: column; }
+  .in .sp1 { flex: 1; max-height: 90px; } .in .sp2 { flex: 2; }
+  .rise { opacity: 0; transform: translateY(34px); transition: opacity .7s ease, transform .8s var(--ease); transition-delay: 0s; }
+  .slide.active .rise { opacity: 1; transform: none; transition-delay: calc(var(--d, 0) * 130ms + 380ms); }
+  .pop { opacity: 0; transform: scale(.85); transition: opacity .5s ease, transform .7s cubic-bezier(.2, 1.4, .4, 1); }
+  .slide.active .pop { opacity: 1; transform: none; transition-delay: calc(var(--d, 0) * 130ms + 380ms); }
+
+  .kick { font-size: 21px; font-weight: 800; letter-spacing: 5px; text-transform: uppercase; color: var(--red); margin-bottom: 12px; }
+  h2 { font-size: 60px; font-weight: 800; letter-spacing: -1.5px; line-height: 1.06; }
+  h2 em, .em { font-style: normal; color: var(--red); }
+  .lead { font-size: 28px; color: var(--sub); line-height: 1.4; margin-top: 14px; }
+  .src { position: absolute; left: 110px; right: 110px; bottom: 36px; font-size: 15px; color: var(--mute); }
+  svg.i { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -0.14em; }
+  .tag { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 800; letter-spacing: 1.5px; text-transform: uppercase;
+         padding: 6px 13px; border-radius: 999px; white-space: nowrap; }
+  .tag.live { background: var(--greenT); color: var(--green); }
+  .tag.pilot { background: var(--amberT); color: var(--amber); }
+  .tag.soon { background: #ECEEF3; color: var(--mute); }
+  .tag i { width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+  .card { background: var(--tint); border-radius: 26px; padding: 30px 32px; }
+
+  /* ---------- 1 title ---------- */
+  .s-title .bg { background-image: url("/static/pitch/title.jpg"); }
+  .s-title .brandline { position: absolute; left: 110px; top: 760px; }
+  .s-title .word { font-size: 150px; font-weight: 900; letter-spacing: -5px; line-height: .9; color: var(--red); }
+  .s-title .tagline { font-size: 40px; font-weight: 700; margin-top: 18px; }
+  .s-title .meta { position: absolute; right: 110px; top: 790px; text-align: right; font-size: 25px; line-height: 1.7; color: var(--sub); }
+  .s-title .meta b { color: var(--ink); }
+
+  /* ---------- 2 stories ---------- */
+  .stories { display: grid; grid-template-columns: repeat(3, 1fr); gap: 30px; margin-top: 40px; height: 690px; }
+  .story { position: relative; border-radius: 30px; overflow: hidden; background: linear-gradient(160deg, #2b2a52, #15161A); color: #fff; }
+  .story img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scale(1.12); transition: transform 7s ease-out; }
+  .slide.active .story img { transform: scale(1.0); }
+  .story::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(10,10,20,.82), rgba(10,10,20,.25) 34%, rgba(0,0,0,0) 55%); }
+  .story .who { position: absolute; left: 30px; right: 30px; top: 26px; z-index: 2; }
+  .story .who b { display: block; font-size: 36px; font-weight: 800; letter-spacing: -.5px; }
+  .story .who span { font-size: 22px; opacity: .85; }
+  .story .ico { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); font-size: 150px; opacity: .25; }
+  .story img + .ico { display: none; }
+  .ringing { position: absolute; bottom: 24px; left: 24px; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 10px 18px 10px 12px;
+             border-radius: 999px; background: rgba(255,255,255,.95); color: var(--red); font-weight: 800; font-size: 21px; }
+  .ringing .ph { width: 38px; height: 38px; border-radius: 50%; background: var(--red); color: #fff; display: grid; place-items: center; font-size: 20px;
+                 animation: shake 1.1s infinite; }
+  @keyframes shake { 0%, 40%, 100% { transform: rotate(0); } 5%, 15%, 25%, 35% { transform: rotate(-14deg); } 10%, 20%, 30% { transform: rotate(14deg); } }
+
+  /* ---------- 3 cost ---------- */
+  .donut { position: relative; width: 430px; height: 430px; }
+  .donut svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+  .donut circle { fill: none; stroke-width: 4.2; }
+  .donut .track { stroke: #F1E3E3; }
+  .seg { stroke-dasharray: 0 100; transition: stroke-dasharray 1.4s var(--ease) .5s; }
+  .donut .mid { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; }
+  .flow { display: flex; align-items: center; gap: 18px; }
+  .node { flex: 1; text-align: center; }
+  .node .c { width: 150px; height: 150px; margin: 0 auto 18px; border-radius: 50%; display: grid; place-items: center; font-size: 64px; background: var(--tint); }
+  .node b { font-size: 27px; display: block; }
+  .node span { font-size: 21px; color: var(--mute); }
+  .arrow { font-size: 46px; color: #c9ccd4; margin-top: -60px; }
+  .loss { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-top: 50px; }
+  .loss div { background: #fff; border: 2px solid var(--line); border-radius: 22px; padding: 20px 24px; }
+  .loss small { display: block; font-size: 17px; color: var(--mute); font-weight: 700; letter-spacing: 1px; text-transform: uppercase; }
+  .loss b { font-size: 40px; color: var(--red); font-weight: 800; }
+
+  /* ---------- 4 fixes fail ---------- */
+  .fails { display: grid; grid-template-columns: repeat(3, 1fr); gap: 34px; margin-top: 60px; }
+  .fail { position: relative; background: var(--tint); border-radius: 30px; padding: 46px 40px 40px; min-height: 380px; }
+  .fail .big { font-size: 84px; line-height: 1; }
+  .fail h3 { font-size: 36px; margin: 26px 0 10px; }
+  .fail p { font-size: 25px; color: var(--sub); line-height: 1.4; }
+  .fail .x { position: absolute; top: 34px; right: 34px; width: 64px; height: 64px; border-radius: 50%; background: #FDE7E7; color: var(--red);
+             display: grid; place-items: center; font-size: 34px; }
+  .names { margin-top: 64px; display: flex; align-items: center; gap: 22px; font-size: 32px; color: var(--sub); }
+  .names b { color: var(--ink); }
+
+  /* ---------- 5 hub ---------- */
+  .hub { position: absolute; left: 0; right: 0; top: 290px; height: 740px; }
+  .hub svg.lines { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .hub svg.lines line { stroke: #E7C9C9; stroke-width: 3; stroke-dasharray: 8 10; animation: flow 1.6s linear infinite; }
+  @keyframes flow { to { stroke-dashoffset: -36; } }
+  .core { position: absolute; left: 850px; top: 260px; width: 200px; height: 200px; margin-left: -100px; border-radius: 50%; background: var(--red); color: #fff;
+          display: grid; place-items: center; text-align: center; box-shadow: 0 0 0 22px rgba(215,25,31,.1), 0 0 0 46px rgba(215,25,31,.05); }
+  .core b { font-size: 46px; font-weight: 900; letter-spacing: -1px; line-height: 1; }
+  .core span { font-size: 16px; opacity: .9; display: block; margin-top: 6px; letter-spacing: 1px; }
+  .sat { position: absolute; width: 330px; margin-left: -165px; margin-top: -60px; display: flex; gap: 16px; align-items: center; background: #fff;
+         border: 2px solid var(--line); border-radius: 22px; padding: 16px 18px; box-shadow: 0 16px 40px -28px rgba(21,22,26,.45); }
+  .sat .c { flex: none; width: 62px; height: 62px; border-radius: 18px; display: grid; place-items: center; font-size: 30px; background: #FDECEC; color: var(--red); }
+  .sat b { font-size: 23px; display: block; line-height: 1.15; }
+  .sat .tag { margin-top: 6px; font-size: 12px; padding: 4px 10px; }
+  .sat.soon { border-style: dashed; }
+  .sat.soon .c { background: #F1F2F5; color: var(--mute); }
+
+  /* ---------- 6 loop ---------- */
+  .loopwrap { position: absolute; left: 110px; top: 300px; width: 1000px; height: 700px; }
+  .ring { position: absolute; left: 230px; top: 60px; width: 540px; height: 540px; border-radius: 50%; border: 3px dashed #EBC6C6; animation: spin 40s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .loopcore { position: absolute; left: 370px; top: 200px; width: 260px; height: 260px; border-radius: 50%; background: var(--ink); color: #fff;
+              display: grid; place-items: center; text-align: center; }
+  .loopcore b { font-size: 38px; line-height: 1.05; }
+  .step { position: absolute; width: 300px; text-align: center; margin-left: -150px; }
+  .step .c { width: 96px; height: 96px; margin: 0 auto 12px; border-radius: 50%; background: #fff; border: 3px solid var(--red); color: var(--red);
+             display: grid; place-items: center; font-size: 42px; box-shadow: 0 10px 30px -14px rgba(215,25,31,.6); }
+  .step b { font-size: 25px; line-height: 1.2; display: block; }
+  .step span { font-size: 19px; color: var(--mute); }
+  .proof { position: absolute; right: 110px; top: 330px; width: 560px; display: grid; gap: 22px; }
+  .proof div { background: var(--greenT); border-radius: 24px; padding: 24px 30px; display: flex; align-items: center; gap: 24px; }
+  .proof b { font-size: 54px; color: var(--green); font-weight: 800; min-width: 170px; }
+  .proof span { font-size: 23px; color: var(--ink); line-height: 1.3; }
+
+  /* ---------- 7 demo ---------- */
+  .demo { position: absolute; left: 70px; right: 70px; top: 150px; bottom: 50px; display: grid; grid-template-columns: 400px 1fr; gap: 34px; }
+  .side { display: flex; flex-direction: column; gap: 20px; }
+  .qr { display: flex; gap: 18px; align-items: center; background: #fff; border: 2px solid var(--line); border-radius: 24px; padding: 16px; }
+  .qr img { width: 150px; height: 150px; flex: none; }
+  .qr b { display: block; font-size: 26px; line-height: 1.15; }
+  .qr span { font-size: 17px; color: var(--mute); }
+  .qr .num { font-size: 21px; font-weight: 800; color: var(--red); margin-top: 6px; display: block; white-space: nowrap; }
+  .timer { position: relative; flex: 1; min-height: 300px; background: var(--ink); color: #fff; border-radius: 28px; display: grid; place-items: center; cursor: pointer; user-select: none; }
+  .timer svg { position: absolute; width: 250px; height: 250px; transform: rotate(-90deg); }
+  .timer circle { fill: none; stroke-width: 2.2; }
+  .timer .tr { stroke: rgba(255,255,255,.12); }
+  .timer .pr { stroke: var(--saffron); stroke-dasharray: 100 0; transition: stroke-dasharray .9s linear, stroke .3s; }
+  .timer.warn .pr { stroke: var(--red2); }
+  .timer .t { font-size: 72px; font-weight: 800; letter-spacing: 1px; font-variant-numeric: tabular-nums; position: relative; }
+  .timer .h { position: absolute; bottom: 16px; font-size: 14px; letter-spacing: 2px; text-transform: uppercase; opacity: .55; }
+  .timer.done .t { color: var(--red2); animation: blink 1s infinite; }
+  @keyframes blink { 50% { opacity: .35; } }
+  .live-frame { position: relative; border-radius: 26px; overflow: hidden; border: 2px solid var(--line); background: var(--sand); }
+  .live-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  .live-frame .off { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; color: var(--mute); font-size: 22px; }
+  .steps3 { display: flex; gap: 10px; }
+  .steps3 div { flex: 1; background: var(--tint); border-radius: 16px; padding: 10px 12px; font-size: 16px; line-height: 1.3; color: var(--sub); }
+  .steps3 b { display: block; color: var(--red); font-size: 15px; letter-spacing: 1px; }
+
+  /* ---------- 8 box ---------- */
+  .s-box .slab { position: absolute; left: 0; right: 0; top: 108px; bottom: 24px; background: var(--sand); }
+  .poster { position: absolute; left: 110px; top: 160px; height: 860px; border-radius: 22px; box-shadow: 0 40px 80px -40px rgba(29,27,79,.55); }
+  .boxcopy { position: absolute; left: 790px; top: 190px; width: 520px; }
+  .boxcopy h2 { color: var(--indigo); font-size: 64px; }
+  .boxcopy h2 em { color: var(--saffron); }
+  .boxcopy .chip { display: flex; align-items: center; gap: 16px; margin-top: 22px; background: #fff; border-radius: 22px; padding: 18px 22px; font-size: 23px; color: var(--indigo); }
+  .boxcopy .chip b { font-size: 34px; }
+  .clip { position: absolute; right: 110px; top: 250px; width: 470px; }
+  .clip video { width: 470px; height: 470px; border-radius: 30px; display: block; background: var(--sand); box-shadow: 0 30px 70px -40px rgba(29,27,79,.6); }
+  .clip p { text-align: center; font-size: 18px; color: #6b6886; margin-top: 14px; }
+
+  /* ---------- 9 onboarding ---------- */
+  .ways { display: flex; gap: 14px; margin-top: 16px; }
+  .ways span { background: #fff; border: 2px solid var(--line); border-radius: 999px; padding: 8px 16px; font-size: 19px; font-weight: 700; white-space: nowrap; }
+  .track { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; margin-top: 54px; position: relative; }
+  .track::before { content: ""; position: absolute; left: 12%; right: 12%; top: 58px; height: 4px; background: linear-gradient(90deg, var(--red), var(--saffron)); border-radius: 4px;
+                   transform-origin: left; transform: scaleX(0); transition: transform 1.4s var(--ease) .5s; }
+  .slide.active .track::before { transform: scaleX(1); }
+  .tstep { text-align: center; padding: 0 18px; position: relative; }
+  .tstep .c { width: 120px; height: 120px; margin: 0 auto 22px; border-radius: 50%; background: #fff; border: 4px solid var(--red); color: var(--red);
+              display: grid; place-items: center; font-size: 52px; position: relative; z-index: 1; }
+  .tstep b { font-size: 30px; display: block; line-height: 1.15; }
+  .tstep p { font-size: 21px; color: var(--sub); line-height: 1.4; margin-top: 10px; }
+  .zero { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-top: 56px; }
+  .zero div { border-radius: 26px; padding: 26px 30px; background: var(--ink); color: #fff; display: flex; align-items: baseline; gap: 18px; }
+  .zero b { font-size: 64px; font-weight: 900; color: #fff; letter-spacing: -1px; }
+  .zero span { font-size: 22px; opacity: .8; line-height: 1.3; }
+  .zero div:first-child { background: var(--red); }
+
+  /* ---------- 10 pricing ---------- */
+  .plans { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; margin-top: 34px; }
+  .plan { background: var(--tint); border-radius: 24px; padding: 22px 26px; }
+  .plan h3 { font-size: 25px; }
+  .plan .p { font-size: 52px; font-weight: 900; color: var(--red); letter-spacing: -1px; line-height: 1.1; margin-top: 4px; }
+  .plan span { font-size: 19px; color: var(--sub); }
+  .plan.hot { background: var(--ink); color: #fff; }
+  .plan.hot .p { color: #fff; }
+  .plan.hot span { color: #cfd2da; }
+  .bars { margin-top: 40px; display: grid; gap: 16px; }
+  .bar { display: grid; grid-template-columns: 330px 1fr; align-items: center; gap: 20px; }
+  .bar > b { font-size: 23px; text-align: right; }
+  .bar > b small { display: block; font-size: 16px; color: var(--mute); font-weight: 600; }
+  .bar .rail { position: relative; height: 54px; }
+  .bar .fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 0 14px 14px 0; background: #CBD0DA; display: flex; align-items: center;
+               transition: width 1.2s var(--ease); transition-delay: calc(var(--d, 0) * 120ms + 400ms); }
+  .slide.active .bar .fill { width: var(--w); }
+  .bar .extra { background: repeating-linear-gradient(-45deg, #E4E7EE 0 10px, #F3F4F7 10px 20px); border-radius: 0 14px 14px 0; }
+  .bar .val { position: absolute; top: 50%; transform: translateY(-50%); font-size: 22px; font-weight: 800; white-space: nowrap; color: var(--sub);
+              opacity: 0; transition: opacity .5s ease; transition-delay: calc(var(--d, 0) * 120ms + 1300ms); }
+  .slide.active .bar .val { opacity: 1; }
+  .bar.us .fill { background: var(--red); }
+  .bar.us .val { color: var(--red); }
+
+  /* ---------- 11 economics ---------- */
+  .econ { display: grid; grid-template-columns: 1fr 1fr; gap: 60px; margin-top: 40px; }
+  .pie { display: flex; gap: 34px; align-items: center; }
+  .pie .donut { width: 340px; height: 340px; flex: none; }
+  .pie .donut circle { stroke-width: 5.2; }
+  .legend { display: grid; gap: 12px; }
+  .legend div { display: flex; align-items: center; gap: 12px; font-size: 21px; color: var(--sub); }
+  .legend i { width: 18px; height: 18px; border-radius: 5px; flex: none; }
+  .legend b { color: var(--ink); margin-left: auto; padding-left: 16px; font-variant-numeric: tabular-nums; }
+  .econ h3 { font-size: 27px; margin-bottom: 22px; }
+  .econ h3 small { font-weight: 600; color: var(--mute); font-size: 19px; }
+  .chips3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; margin-top: 46px; }
+  .chips3 div { background: var(--tint); border-radius: 22px; padding: 22px 26px; }
+  .chips3 b { font-size: 40px; color: var(--red); display: block; font-weight: 900; }
+  .chips3 span { font-size: 20px; color: var(--sub); }
+
+  /* ---------- 12 roadmap ---------- */
+  .road { display: grid; grid-template-columns: repeat(4, 1fr); gap: 22px; margin-top: 46px; position: relative; }
+  .milestone { background: var(--tint); border-radius: 26px; padding: 26px 28px; position: relative; }
+  .milestone h3 { font-size: 29px; margin: 14px 0 12px; }
+  .milestone ul { list-style: none; display: grid; gap: 9px; }
+  .milestone li { font-size: 21px; color: var(--sub); display: flex; gap: 10px; line-height: 1.3; }
+  .milestone li::before { content: "●"; color: var(--red); font-size: 12px; margin-top: 7px; }
+  .milestone.dark { background: var(--ink); color: #fff; }
+  .milestone.dark li { color: #cfd2da; }
+  .crm { margin-top: 30px; display: flex; align-items: center; gap: 16px; font-size: 22px; color: var(--sub); }
+  .crm span { background: #fff; border: 2px dashed #C9CDD6; border-radius: 14px; padding: 8px 16px; font-weight: 700; color: var(--ink); }
+  .market { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; margin-top: 30px; }
+  .market div { border-left: 6px solid var(--red); padding: 6px 0 6px 22px; }
+  .market b { font-size: 50px; font-weight: 900; display: block; letter-spacing: -1px; }
+  .market span { font-size: 21px; color: var(--sub); }
+
+  /* ---------- 13 end ---------- */
+  .s-end .bg { background-image: url("/static/pitch/end.jpg"); }
+
+  /* ---------- chrome ---------- */
+  #hud { position: fixed; right: 18px; bottom: 14px; display: flex; gap: 12px; align-items: center; font: 600 13px "Segoe UI", sans-serif; color: #9aa0ac;
+         opacity: 0; transition: opacity .4s; z-index: 20; }
+  body:hover #hud { opacity: 1; }
+  #hud button { border: 0; background: #fff; border-radius: 999px; width: 34px; height: 34px; box-shadow: 0 4px 14px rgba(0,0,0,.12); cursor: pointer; font-size: 16px; }
+  #progress { position: fixed; left: 0; bottom: 0; height: 4px; background: var(--red); transition: width .8s var(--ease); z-index: 20; }
+  #notes { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); width: min(1100px, 92vw); max-height: 42vh; overflow: auto; z-index: 30;
+           background: rgba(21,22,26,.94); color: #fff; border-radius: 18px; padding: 18px 24px; font: 18px/1.5 "Segoe UI", sans-serif; display: none; }
+  #notes.on { display: block; }
+  #notes b { color: var(--saffron); }
+  #clock { position: fixed; left: 18px; bottom: 14px; z-index: 20; font: 700 15px "Segoe UI", sans-serif; color: #fff; background: rgba(21,22,26,.85);
+           border-radius: 10px; padding: 6px 12px; display: none; font-variant-numeric: tabular-nums; }
+  #clock.on { display: block; }
+  aside.note { display: none; }
+  i.ic { display: inline-grid; place-items: center; font-style: normal; }
+  i.ic svg { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  .node .c, .step .c, .tstep .c, .sat .c { color: var(--red); }
+  .node .c i.ic { font-size: 64px; } .sat .c i.ic { font-size: 32px; } .step .c i.ic { font-size: 42px; } .tstep .c i.ic { font-size: 54px; }
+  .fail .big { color: var(--ink); } .fail .big i.ic { font-size: 84px; } .fail .x i.ic { font-size: 30px; }
+  .ringing .ph i.ic { font-size: 20px; }
+  .boxcopy .chip i.ic { font-size: 30px; color: var(--saffron); }
+</style>
+</head>
+<body>
+<div id="deck">
+<div id="hdr"></div>
+
+<!-- 1 TITLE -->
+<section class="slide s-title">
+  <div class="tline"></div>
+  <div class="bg" data-depth="0.15"></div>
+  <div class="brandline" data-depth="0.6">
+    <div class="word rise">Jawab</div>
+    <div class="tagline rise" style="--d:1">Every call answered. <span class="em">Every order announced.</span></div>
+  </div>
+  <div class="meta rise" style="--d:2" data-depth="0.9"><b>Team xplormity</b><br>Frontier 06 · The Rise of New India<br>Jayanth MKV · Nanda Kishore</div>
+  <aside class="note">Stand still for a breath. Don't introduce yourselves yet: go straight into the story on the next slide.</aside>
+</section>
+
+<!-- 2 THREE STORIES -->
+<section class="slide">
+  <div class="in">
+    <div data-depth="0.35"><div class="kick rise">Three owners, one problem</div>
+      <h2 class="rise" style="--d:1">Their hands are busy. <em>Their phone isn't.</em></h2></div>
+    <div class="stories" data-depth="0.8">
+      <div class="story rise" style="--d:2"><img src="/static/pitch/story/story_dentist.jpg" style="object-position:55% 50%" alt="" onerror="this.remove()">
+        <div class="ringing"><span class="ph"><i class="ic" data-icon="phone"></i></span>Ringing…</div>
+        <div class="who"><b>The dentist</b><span>In the middle of a root canal.</span></div></div>
+      <div class="story rise" style="--d:3"><img src="/static/pitch/story/story_barber.jpg" style="object-position:58% 50%" alt="" onerror="this.remove()">
+        <div class="ringing"><span class="ph"><i class="ic" data-icon="phone"></i></span>Ringing…</div>
+        <div class="who"><b>The barber</b><span>Scissors in one hand, comb in the other.</span></div></div>
+      <div class="story rise" style="--d:4"><img src="/static/pitch/story/story_packaging.jpg" style="object-position:66% 50%" alt="" onerror="this.remove()">
+        <div class="ringing"><span class="ph"><i class="ic" data-icon="phone"></i></span>Busy tone</div>
+        <div class="who"><b>The supplier</b><span>Already on one call. A big order hears busy.</span></div></div>
+    </div>
+  </div>
+  <aside class="note"><b>0:00 to 0:40</b> "Last week I visited a dental clinic. The doctor was in the middle of a root canal, gloves on. His phone rang three times. He looked at it, and let it ring. <b>[Say what he told you.]</b>
+  Then my local barber: scissors in one hand, comb in the other, phone buzzing on the counter.
+  And a packaging supplier on Sanwer Road, already on one call, while a buyer with a one-lakh order hears 'busy'.
+  Three different businesses. Same moment. Their hands are busy, and their phone isn't."</aside>
+</section>
+
+<!-- 3 COST -->
+<section class="slide">
+  <div class="in">
+    <div data-depth="0.35"><div class="kick rise">What a missed call costs</div>
+      <h2 class="rise" style="--d:1">The caller doesn't wait. <em>They call the next one.</em></h2></div>
+    <div style="display:grid; grid-template-columns: 470px 1fr; gap: 70px; margin-top: 50px; align-items:center;" data-depth="0.8">
+      <div class="donut pop" style="--d:2">
+        <svg viewBox="0 0 42 42"><circle class="track" cx="21" cy="21" r="15.9"/><circle class="seg" data-v="44" cx="21" cy="21" r="15.9" pathLength="100" stroke="#D7191F" stroke-linecap="round"/></svg>
+        <div class="mid"><div><div style="font-size:110px; font-weight:900; color:var(--red); letter-spacing:-3px; line-height:1">44%</div>
+          <div style="font-size:25px; color:var(--sub); margin-top:8px">of business calls<br>go unanswered</div></div></div>
+      </div>
+      <div>
+        <div class="flow">
+          <div class="node rise" style="--d:3"><div class="c"><i class="ic" data-icon="phoneIn"></i></div><b>Customer calls</b><span>ready to book or buy</span></div>
+          <div class="arrow rise" style="--d:3">→</div>
+          <div class="node rise" style="--d:4"><div class="c" style="background:#FDE7E7; color:var(--red)"><i class="ic" data-icon="phoneOff"></i></div><b>No answer</b><span>busy, hands full, closed</span></div>
+          <div class="arrow rise" style="--d:4">→</div>
+          <div class="node rise" style="--d:5"><div class="c" style="background:var(--ink); color:#fff"><i class="ic" data-icon="leave"></i></div><b>Calls the next one</b><span>and never calls back</span></div>
+        </div>
+        <div class="loss">
+          <div class="rise" style="--d:6"><small>Supplier</small><b>₹1,00,000</b><br><span style="font-size:19px;color:var(--mute)">5,000 boxes × ₹20</span></div>
+          <div class="rise" style="--d:7"><small>Dentist</small><b>₹4,500+</b><br><span style="font-size:19px;color:var(--mute)">one root-canal patient</span></div>
+          <div class="rise" style="--d:8"><small>Barber</small><b>₹3,000+</b><br><span style="font-size:19px;color:var(--mute)">one regular customer, per year</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="src">44%: Invoca 2026 benchmark of 70M business calls. Rupee figures are illustrative examples for each business.</div>
+  <aside class="note"><b>0:40 to 1:00</b> "Almost half of all business calls go unanswered. And that caller doesn't leave a message. They call the next clinic, the next salon, the next supplier. For the supplier that's a one-lakh order. For the dentist, a patient. For the barber, a regular customer, gone."</aside>
+</section>
+
+<!-- 4 FIXES FAIL -->
+<section class="slide">
+  <div class="in">
+    <div data-depth="0.35"><div class="kick rise">Why today's fixes fail</div>
+      <h2 class="rise" style="--d:1">They either <em>miss the call</em> or <em>guess the answer</em>.</h2></div>
+    <div class="fails" data-depth="0.8">
+      <div class="fail rise" style="--d:2"><div class="x"><i class="ic" data-icon="x"></i></div><div class="big"><i class="ic" data-icon="headset"></i></div><h3>A receptionist</h3><p>₹8,000 to 12,000 a month. Still one call at a time. Goes home at 7 pm.</p></div>
+      <div class="fail rise" style="--d:3"><div class="x"><i class="ic" data-icon="x"></i></div><div class="big"><i class="ic" data-icon="keypad"></i></div><h3>IVR menus</h3><p>"Press 1 for…" Callers hang up. It can't answer a real question.</p></div>
+      <div class="fail rise" style="--d:4"><div class="x"><i class="ic" data-icon="x"></i></div><div class="big"><i class="ic" data-icon="bot"></i></div><h3>Voice bots</h3><p>Trained once, then they guess. One wrong price can cost real money.</p></div>
+    </div>
+    <div class="names rise" style="--d:5" data-depth="1.1"><span style="width:60px; height:4px; background:var(--red); border-radius:4px"></span>
+      <span>We are <b>Jayanth</b> and <b>Nanda</b>. We built <b class="em">Jawab</b>.</span></div>
+  </div>
+  <aside class="note"><b>1:00 to 1:15</b> "A receptionist still takes one call at a time and goes home at seven. IVR menus make people hang up. And voice bots guess: ask one 'thirty days' credit?' and a wrong yes costs real money.
+  I'm Jayanth, this is Nanda, and we built Jawab."</aside>
+</section>
+
+<!-- 5 HUB -->
+<section class="slide">
+  <div class="in">
+    <div data-depth="0.35"><div class="kick rise">Meet Jawab</div>
+      <h2 class="rise" style="--d:1">Not a helper. <em>The whole front desk.</em></h2></div>
+  </div>
+  <div class="hub" data-depth="0.8">
+    <svg class="lines" viewBox="0 0 1920 740"><line x1="960" y1="360" x2="420" y2="70"/><line x1="960" y1="360" x2="960" y2="70"/><line x1="960" y1="360" x2="1500" y2="70"/><line x1="960" y1="360" x2="330" y2="360"/><line x1="960" y1="360" x2="1590" y2="360"/><line x1="960" y1="360" x2="420" y2="650"/><line x1="960" y1="360" x2="960" y2="650"/><line x1="960" y1="360" x2="1500" y2="650"/></svg>
+    <div class="core pop" style="left:960px; top:260px; --d:1"><div><b>Jawab</b><span>ONE NUMBER</span></div></div>
+    <div class="sat pop" style="left:420px; top:70px; --d:2"><div class="c"><i class="ic" data-icon="phone"></i></div><div><b>Answers every call, all at once</b><span class="tag live"><i></i>Live</span></div></div>
+    <div class="sat pop" style="left:960px; top:70px; --d:3"><div class="c"><i class="ic" data-icon="lang"></i></div><div><b>Speaks Hindi like your staff</b><span class="tag live"><i></i>Live</span></div></div>
+    <div class="sat pop" style="left:1500px; top:70px; --d:4"><div class="c"><i class="ic" data-icon="list"></i></div><div><b>Takes orders &amp; bookings</b><span class="tag live"><i></i>Live</span></div></div>
+    <div class="sat pop" style="left:330px; top:360px; --d:5"><div class="c"><i class="ic" data-icon="mic"></i></div><div><b>You answer by voice, in one tap</b><span class="tag live"><i></i>Live</span></div></div>
+    <div class="sat pop" style="left:1590px; top:360px; --d:6"><div class="c"><i class="ic" data-icon="users"></i></div><div><b>Remembers every customer</b><span class="tag live"><i></i>Live</span></div></div>
+    <div class="sat pop" style="left:420px; top:650px; --d:7"><div class="c"><i class="ic" data-icon="globe"></i></div><div><b>Keeps your website up to date</b><span class="tag live"><i></i>Live</span></div></div>
+    <div class="sat pop" style="left:960px; top:650px; --d:8"><div class="c"><i class="ic" data-icon="speaker"></i></div><div><b>Announces orders out loud</b><span class="tag live"><i></i>Live on screen</span></div></div>
+    <div class="sat soon pop" style="left:1500px; top:650px; --d:9"><div class="c"><i class="ic" data-icon="link"></i></div><div><b>WhatsApp updates and CRM sync</b><span class="tag pilot"><i></i>Next</span></div></div>
+  </div>
+  <aside class="note"><b>1:15 to 1:40</b> "Jawab is one number that becomes the whole front desk. It answers every call at the same time, in Hindi. It takes the order or the booking. It remembers every customer: call twice and it greets you by name. When it doesn't know, the owner answers by voice in one tap. Every answer goes on their website, and every order is announced out loud. Next: WhatsApp summaries and syncing with the CRM they already use."</aside>
+</section>
+
+<!-- 6 LOOP -->
+<section class="slide">
+  <div class="in">
+    <div data-depth="0.35"><div class="kick rise">What makes it different</div>
+      <h2 class="rise" style="--d:1">It <em>never guesses</em>. It asks you, once.</h2></div>
+  </div>
+  <div class="loopwrap" data-depth="0.8">
+    <div class="ring"></div>
+    <div class="loopcore pop" style="--d:1"><div><b>Never<br>guesses</b><div style="font-size:18px; opacity:.7; margin-top:8px">learns from every call</div></div></div>
+    <div class="step rise" style="left:500px; top:0; --d:2"><div class="c"><i class="ic" data-icon="help"></i></div><b>Customer asks</b><span>"EMI on a root canal?"</span></div>
+    <div class="step rise" style="left:880px; top:200px; --d:3"><div class="c"><i class="ic" data-icon="pause"></i></div><b>"Let me ask Dr. Kapoor"</b><span>caller holds or gets a call back</span></div>
+    <div class="step rise" style="left:720px; top:500px; --d:4"><div class="c"><i class="ic" data-icon="mic"></i></div><b>Owner taps &amp; speaks</b><span>10 seconds, between patients</span></div>
+    <div class="step rise" style="left:280px; top:500px; --d:5"><div class="c"><i class="ic" data-icon="volume"></i></div><b>Caller hears the answer</b><span>on the same call</span></div>
+    <div class="step rise" style="left:120px; top:200px; --d:6"><div class="c"><i class="ic" data-icon="db"></i></div><b>Saved forever</b><span>next caller gets it instantly, and it's on the website</span></div>
+  </div>
+  <div class="proof" data-depth="1.1">
+    <div class="rise" style="--d:3"><b>10/10</b><span>known questions answered right</span></div>
+    <div class="rise" style="--d:4"><b>10/10</b><span>unknown questions sent to the owner. <b style="font-size:inherit; min-width:0; color:inherit">Zero guesses.</b></span></div>
+    <div class="rise" style="--d:5"><b>~1 s</b><span>to the first spoken reply (median 948 ms)</span></div>
+  </div>
+  <div class="src">Our grounding benchmark: 20 test calls on a test business (jawab/bench). Built on Gemini Live on Google Cloud.</div>
+  <aside class="note"><b>1:40 to 2:00</b> "Here's what nobody else does. When Jawab doesn't know, it never guesses. It says 'let me ask the doctor'. The owner taps once and speaks for ten seconds, between patients. The caller hears that answer on the same call, and Jawab never asks again. In our tests: ten out of ten unknown questions, zero guesses. Let's show you. Nanda?"</aside>
+</section>
+
+<!-- 7 LIVE DEMO -->
+<section class="slide" id="demoSlide">
+  <div class="demo">
+    <div class="side" data-depth="0.4">
+      <div><div class="kick rise" style="margin:0">Live demo</div>
+        <h2 class="rise" style="--d:1; font-size:46px">Call it. <em>Right now.</em></h2></div>
+      <div class="qr rise" style="--d:2"><img src="/pitch/qr-call.svg" alt="QR: call Jawab"><div><b>Call Jawab</b><span>from your own phone</span><span class="num">{{PHONE}}</span></div></div>
+      <div class="qr rise" style="--d:3"><img src="/pitch/qr-try.svg" alt="QR: open the live app"><div><b>Try the app</b><span>customer + owner, on your phone</span></div></div>
+      <div class="timer rise" style="--d:4" id="timer" title="Space: start/pause · R: reset · + / −: 15 s">
+        <svg viewBox="0 0 42 42"><circle class="tr" cx="21" cy="21" r="18"/><circle class="pr" id="timerRing" cx="21" cy="21" r="18" pathLength="100" stroke-linecap="round"/></svg>
+        <div class="t" id="timerText">1:30</div><div class="h" id="timerHint">Space to start</div>
+      </div>
+    </div>
+    <div style="display:flex; flex-direction:column; gap:12px; min-height:0;" data-depth="0.9">
+      <div class="steps3 rise" style="--d:2">
+        <div><b>1 · ASK</b>A judge calls and asks something Jawab knows, then something it doesn't</div>
+        <div><b>2 · ANSWER</b>The owner sees the question and answers in one tap or by voice</div>
+        <div><b>3 · ORDER</b>Place an order. The Box says it out loud</div>
+      </div>
+      <div class="live-frame rise" style="--d:3; flex:1">
+        <div class="off" id="frameOff">Live stage loads here.<br><span style="font-size:17px">If it does not load, use the Try the app QR</span></div>
+        <iframe id="stageFrame" title="Live stage: owner app and Jawab Box" allow="autoplay; microphone"></iframe>
+      </div>
+    </div>
+  </div>
+  <aside class="note"><b>2:00 to 3:30 · Nanda drives.</b> Tap the stage once to turn on sound. Press <b>Space</b> to start the 90-second timer.
+  1) Jayanth hands the phone or a judge scans the QR and calls: "Raipur tak delivery karte ho?" (answered from facts).
+  2) "Pehla order hai, 30 din ka credit milega?" Jawab says it will ask Ritu ji. Nanda taps <b>Send this answer</b> or plays the voice note. The caller hears it.
+  3) Place an order. The Box says "Naya order aaya hai!".
+  Jayanth's lines: "Two calls, same moment, no busy tone." · "It didn't guess." · "Nobody trained it. The owner's own answer did."
+  If the line fails: run the same flow on /try, or play the demo video.</aside>
+</section>
+
+<!-- 8 JAWAB BOX -->
+<section class="slide s-box">
+  <div class="slab" data-depth="0.1"></div>
+  <img class="poster rise" src="/static/pitch/poster.jpg" alt="Jawab Box poster" data-depth="0.5">
+  <div class="boxcopy" data-depth="0.8">
+    <div class="kick rise" style="color:var(--saffron)">Our premium product</div>
+    <h2 class="rise" style="--d:1">Every counter has a box that says <em>"payment received."</em></h2>
+    <p class="lead rise" style="--d:2; color:#6b6886">Ours says <b style="color:var(--indigo)">"order received."</b> And the owner replies with one button.</p>
+    <div class="chip rise" style="--d:3"><b>₹149</b> a month, like the payment box. Free on the Factory plan.</div>
+    <div class="chip rise" style="--d:4"><i class="ic" data-icon="volume"></i> Today the same voice plays on the owner's phone and laptop.</div>
+  </div>
+  <div class="clip rise" style="--d:3" data-depth="1.15">
+    <video id="boxClip" src="/static/pitch/jawab-box-clip.mp4" poster="/static/pitch/clip-still.jpg" playsinline preload="auto"></video>
+    <p>Concept device. 11-second clip with sound</p>
+  </div>
+  <aside class="note"><b>3:30 to 3:50</b> "Every shop counter in India already has a box that says 'payment received'. Ours says 'order received'." <b>Let the clip play (11 s), stay silent.</b>
+  "That's the Jawab Box, our premium product. A hundred and forty-nine rupees a month, like the payment box. It's a concept today; you just heard the same voice come from the owner's screen in the demo."</aside>
+</section>
+
+<!-- 9 ONBOARDING -->
+<section class="slide">
+  <div class="in">
+    <div data-depth="0.35"><div class="kick rise">Getting started</div>
+      <h2 class="rise" style="--d:1">Set up in one conversation. <em>₹0 to start. ₹0 to maintain.</em></h2></div>
+    <div class="track" data-depth="0.8">
+      <div class="tstep rise" style="--d:2"><div class="c"><i class="ic" data-icon="chat"></i></div><b>Reach us</b><p>Call us, WhatsApp us,<br>or we set it up for you</p></div>
+      <div class="tstep rise" style="--d:3"><div class="c"><i class="ic" data-icon="sparkle"></i></div><b>Jawab interviews you</b><p>Reads your website, listens to you, asks what's missing</p></div>
+      <div class="tstep rise" style="--d:4"><div class="c"><i class="ic" data-icon="forward"></i></div><b>Forward your calls</b><p>One dial code. Keep your own number</p></div>
+      <div class="tstep rise" style="--d:5"><div class="c"><i class="ic" data-icon="grow"></i></div><b>It keeps learning</b><p>New question? Answer once. Never asked again</p></div>
+    </div>
+    <div class="zero" data-depth="1.05">
+      <div class="pop" style="--d:6"><b>₹0</b><span>setup fee.<br>No forms, no training.</span></div>
+      <div class="pop" style="--d:7"><b>1 day</b><span>from hello<br>to answering calls</span></div>
+      <div class="pop" style="--d:8"><b>₹0</b><span>maintenance. Your answers<br>keep it up to date</span></div>
+    </div>
+  </div>
+  <div class="src">Today we set up each business ourselves. The AI interview (from a call, a WhatsApp chat or a website) is the pilot flow. A setup costs us about ₹20 of AI time (estimate).</div>
+  <aside class="note"><b>3:50 to 4:10</b> "Getting started is one conversation. The owner calls us or WhatsApps us, or we visit. Jawab interviews them: it reads their website if they have one, listens, and asks what's missing: prices, timings, delivery. Then they forward calls with one dial code and keep their number. From then on it learns from real questions. No setup fee, no training, nothing to maintain. Their own answers keep it up to date."</aside>
+</section>
+
+<!-- 10 PRICING -->
+<section class="slide">
+  <div class="in">
+    <div data-depth="0.35"><div class="kick rise">Pricing</div>
+      <h2 class="rise" style="--d:1">One flat price. <em>Everything included.</em></h2></div>
+    <div class="plans" data-depth="0.6">
+      <div class="plan rise" style="--d:2"><h3>Free pilot</h3><div class="p">₹0</div><span>30 days, 100 minutes</span></div>
+      <div class="plan rise" style="--d:3"><h3>Dukaan</h3><div class="p">₹999</div><span>for a solo owner, 150 minutes</span></div>
+      <div class="plan hot rise" style="--d:4"><h3>Vyapaar <span class="tag" style="background:var(--red); color:#fff; font-size:12px; margin-left:6px">Most popular</span></h3><div class="p">₹1,999</div><span>500 minutes, and every call still answered after that</span></div>
+      <div class="plan rise" style="--d:5"><h3>Factory</h3><div class="p">₹3,999</div><span>1,200 minutes, <b style="color:var(--ink)">Jawab Box free</b></span></div>
+    </div>
+    <div style="margin-top:40px; font-size:24px; font-weight:800" class="rise" data-depth="0.9">What 500 minutes of answered calls costs a month</div>
+    <div class="bars" data-depth="0.9">
+      <div class="bar" style="--d:6"><b>Receptionist<small>one call at a time</small></b><div class="rail"><div class="fill extra" style="--w:86%"></div><div class="fill" style="--w:57%"></div><span class="val" style="left:calc(86% + 16px)">₹8,000 to 12,000</span></div></div>
+      <div class="bar" style="--d:7"><b>Ringg<small>build it yourself</small></b><div class="rail"><div class="fill extra" style="--w:24%"></div><div class="fill" style="--w:21%"></div><span class="val" style="left:calc(24% + 16px)">₹3,000 + phone line</span></div></div>
+      <div class="bar" style="--d:8"><b>Bolna<small>build it yourself</small></b><div class="rail"><div class="fill extra" style="--w:22%"></div><div class="fill" style="--w:19%"></div><span class="val" style="left:calc(22% + 16px)">₹2,750 + phone + platform fee</span></div></div>
+      <div class="bar" style="--d:9"><b>Sarvam-type agents<small>configure it yourself</small></b><div class="rail"><div class="fill extra" style="--w:17%"></div><div class="fill" style="--w:14%"></div><span class="val" style="left:calc(17% + 16px)">₹1,750 to 2,000 + phone line</span></div></div>
+      <div class="bar us" style="--d:10"><b style="color:var(--red)">Jawab Vyapaar<small>ready on day one</small></b><div class="rail"><div class="fill" style="--w:14%"></div><span class="val" style="left:calc(14% + 16px)">₹1,999, everything included</span></div></div>
+    </div>
+  </div>
+  <div class="src">Published per-minute prices × 500 minutes (Dec 2026): Ringg ₹6/min, Bolna ~₹5.5/min, Sarvam and CallMissed ₹3.5 to 4/min. Bars to scale (₹14,000 = full width). Striped: phone line, about ₹390 (Plivo), or the receptionist's range. Prices exclude GST.</div>
+  <aside class="note"><b>4:10 to 4:30</b> "One flat price. ₹1,999 a month gets the number, the calls, the AI and the website, and when the minutes run out it still picks up every call and takes the message. A receptionist costs four to six times that and takes one call at a time. The voice-AI platforms charge about the same for the AI alone, and you build the bot yourself."</aside>
+</section>
+
+<!-- 11 UNIT ECONOMICS -->
+<section class="slide">
+  <div class="in">
+    <div data-depth="0.35"><div class="kick rise">Unit economics</div>
+      <h2 class="rise" style="--d:1">Half of every rupee is <em>margin</em>. No plan loses money.</h2></div>
+    <div class="econ" data-depth="0.8">
+      <div class="rise" style="--d:2"><h3>Where ₹1,999 goes <small>(a normal month, 250 minutes used)</small></h3>
+        <div class="pie">
+          <div class="donut"><svg viewBox="0 0 42 42"><circle class="track" cx="21" cy="21" r="15.9" style="stroke:#F2F3F6"/>
+            <circle class="seg" data-v="50.3" data-s="0" cx="21" cy="21" r="15.9" pathLength="100" stroke="#D7191F"/>
+            <circle class="seg" data-v="22.5" data-s="50.3" cx="21" cy="21" r="15.9" pathLength="100" stroke="#15161A"/>
+            <circle class="seg" data-v="22.5" data-s="72.8" cx="21" cy="21" r="15.9" pathLength="100" stroke="#8A90A0"/>
+            <circle class="seg" data-v="2.7" data-s="95.3" cx="21" cy="21" r="15.9" pathLength="100" stroke="#ff9a1f"/>
+            <circle class="seg" data-v="2" data-s="98" cx="21" cy="21" r="15.9" pathLength="100" stroke="#C9CDD6"/></svg>
+            <div class="mid"><div style="text-align:center"><div style="font-size:64px; font-weight:900; color:var(--red); line-height:1">50%</div><div style="font-size:20px; color:var(--sub)">margin</div></div></div></div>
+          <div class="legend">
+            <div><i style="background:#D7191F"></i>Margin<b>₹1,006</b></div>
+            <div><i style="background:#15161A"></i>AI + phone minutes<b>₹450</b></div>
+            <div><i style="background:#8A90A0"></i>Number, WhatsApp, support<b>₹450</b></div>
+            <div><i style="background:#ff9a1f"></i>Message-only calls<b>₹53</b></div>
+            <div><i style="background:#C9CDD6"></i>Payment gateway<b>₹40</b></div>
+          </div>
+        </div></div>
+      <div class="rise" style="--d:3"><h3>One minute of call: ₹1.80 <small>(everyday engine)</small></h3>
+        <div class="pie">
+          <div class="donut"><svg viewBox="0 0 42 42"><circle class="track" cx="21" cy="21" r="15.9" style="stroke:#F2F3F6"/>
+            <circle class="seg" data-v="38.9" data-s="0" cx="21" cy="21" r="15.9" pathLength="100" stroke="#D7191F"/>
+            <circle class="seg" data-v="27.8" data-s="38.9" cx="21" cy="21" r="15.9" pathLength="100" stroke="#15161A"/>
+            <circle class="seg" data-v="21.1" data-s="66.7" cx="21" cy="21" r="15.9" pathLength="100" stroke="#ff9a1f"/>
+            <circle class="seg" data-v="8.3" data-s="87.8" cx="21" cy="21" r="15.9" pathLength="100" stroke="#8A90A0"/>
+            <circle class="seg" data-v="3.9" data-s="96.1" cx="21" cy="21" r="15.9" pathLength="100" stroke="#C9CDD6"/></svg>
+            <div class="mid"><div style="text-align:center"><div style="font-size:58px; font-weight:900; line-height:1">₹1.80</div><div style="font-size:20px; color:var(--sub)">per minute</div></div></div></div>
+          <div class="legend">
+            <div><i style="background:#D7191F"></i>Indian voice (Sarvam)<b>₹0.70</b></div>
+            <div><i style="background:#15161A"></i>Speech to text (Sarvam)<b>₹0.50</b></div>
+            <div><i style="background:#ff9a1f"></i>Phone line (Plivo)<b>₹0.38</b></div>
+            <div><i style="background:#8A90A0"></i>Small Gemini model<b>₹0.15</b></div>
+            <div><i style="background:#C9CDD6"></i>Server, Mumbai<b>₹0.07</b></div>
+          </div>
+        </div></div>
+    </div>
+    <div class="chips3" data-depth="1.05">
+      <div class="rise" style="--d:4"><b>≈ ₹2.90</b><span>for a full 1.5-minute call, WhatsApp summary included</span></div>
+      <div class="rise" style="--d:5"><b>15%</b><span>margin even for the heaviest user (every minute + 300 extra calls)</span></div>
+      <div class="rise" style="--d:6"><b>₹0</b><span>to onboard and maintain. No staff in the loop</span></div>
+    </div>
+  </div>
+  <div class="src">Plivo and Sarvam published prices (Dec 2026); small-model cost estimated. The everyday engine starts with the pilot; today's demo runs on Gemini Live, our premium voice (measured ₹2.6 to 4.2 a minute, sold at 2.5× minutes).</div>
+  <aside class="note"><b>4:30 to 4:45</b> "On a typical month, half of the ₹1,999 is margin. A minute of call costs us a rupee eighty: speech, a small Gemini model, an Indian voice and the phone line. Even the heaviest user leaves fifteen percent, and setup and maintenance cost nothing, because no person is in the loop."</aside>
+</section>
+
+<!-- 12 ROADMAP -->
+<section class="slide">
+  <div class="in">
+    <div data-depth="0.35"><div class="kick rise">Where it goes</div>
+      <h2 class="rise" style="--d:1">Today a phone call. <em>By 2036, the buyer's AI agent.</em></h2></div>
+    <div class="road" data-depth="0.8">
+      <div class="milestone rise" style="--d:2"><span class="tag live"><i></i>Live today</span><h3>Working product</h3>
+        <ul><li>Real phone number, calls at once</li><li>Never-guess loop, voice answers</li><li>Orders, memory, website, Box</li></ul></div>
+      <div class="milestone rise" style="--d:3"><span class="tag pilot"><i></i>Jan 2027</span><h3>Pilot in Indore</h3>
+        <ul><li>10 businesses, free</li><li>WhatsApp onboarding &amp; summaries</li><li>Everyday ₹1.80 engine</li></ul></div>
+      <div class="milestone rise" style="--d:4"><span class="tag soon"><i></i>2027</span><h3>Plug into their tools</h3>
+        <ul><li>Leads and bookings into their CRM</li><li>Jawab Box hardware</li><li>More Indian languages</li></ul></div>
+      <div class="milestone dark rise" style="--d:5"><span class="tag" style="background:var(--red); color:#fff"><i></i>2036</span><h3>Agent to agent</h3>
+        <ul><li>Buyers' AI agents call 5 businesses in a second</li><li>The one with written-down answers wins</li></ul></div>
+    </div>
+    <div class="crm rise" style="--d:6" data-depth="1">Planned integrations <span>IndiaMART leads</span><span>Zoho CRM</span><span>Google Sheets</span><span>Clinic &amp; salon booking apps</span></div>
+    <div class="market" data-depth="1.1">
+      <div class="rise" style="--d:7"><b>2.2 lakh</b><span>paid suppliers on IndiaMART alone</span></div>
+      <div class="rise" style="--d:8"><b>₹10 crore / yr</b><span>at just 2% of them on Vyapaar</span></div>
+      <div class="rise" style="--d:9"><b>6 crore+</b><span>MSMEs: clinics, salons, shops, services</span></div>
+    </div>
+  </div>
+  <aside class="note"><b>4:45 to 5:00</b> "It's live today. In January we pilot with ten Indore businesses, then plug into the CRMs and booking apps they already use. And by 2036 the caller won't be a person. It'll be the buyer's AI agent, calling five businesses at once. The one whose answers are written down, and who never gives a busy tone, wins. Jawab is building those answers today, one call at a time. Thank you."</aside>
+</section>
+
+<!-- 13 END -->
+<section class="slide s-end">
+  <div class="bg" data-depth="0.2"></div>
+  <aside class="note">Stay here for Q&amp;A. Press 7 to go back to the live demo.</aside>
+</section>
+
+<div id="redbar"></div>
+</div>
+
+<div id="progress"></div>
+<div id="clock"></div>
+<div id="notes"></div>
+<div id="hud"><span id="count"></span><button id="prev" title="Previous (←)">‹</button><button id="next" title="Next (→)">›</button></div>
+
+<script>
+const ICONS = {"phone": ["M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"], "phoneIn": ["M16 2v6h6", "m22 2-6 6", "M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"], "phoneOff": ["m22 2-6 6", "m16 2 6 6", "M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"], "leave": ["M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4", "m16 17 5-5-5-5", "M21 12H9"], "x": ["M18 6 6 18", "m6 6 12 12"], "headset": ["M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"], "keypad": ["M6 4h.01", "M12 4h.01", "M18 4h.01", "M6 10h.01", "M12 10h.01", "M18 10h.01", "M6 16h.01", "M12 16h.01", "M18 16h.01", "M12 21h.01"], "bot": ["M12 8V4H8", "M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z", "M2 14h2", "M20 14h2", "M15 13v2", "M9 13v2"], "lang": ["m5 8 6 6", "m4 14 6-6 2-3", "M2 5h12", "M7 2h1", "m22 22-5-10-5 10", "M14 18h6"], "list": ["M9 2h6a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z", "M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2", "M12 11h4", "M12 16h4", "M8 11h.01", "M8 16h.01"], "mic": ["M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z", "M19 10v2a7 7 0 0 1-14 0v-2", "M12 19v3"], "users": ["M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2", "M9 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8z", "M22 21v-2a4 4 0 0 0-3-3.87", "M16 3.13a4 4 0 0 1 0 7.75"], "globe": ["M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20z", "M2 12h20", "M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"], "speaker": ["M6 2h12a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z", "M12 10a4 4 0 1 1 0 8 4 4 0 0 1 0-8z", "M12 6h.01"], "link": ["M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71", "M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"], "help": ["M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20z", "M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3", "M12 17h.01"], "pause": ["M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20z", "M10 15V9", "M14 15V9"], "volume": ["M11 5 6 9H2v6h4l5 4V5z", "M15.54 8.46a5 5 0 0 1 0 7.07", "M19.07 4.93a10 10 0 0 1 0 14.14"], "db": ["M12 2c5 0 9 1.34 9 3s-4 3-9 3-9-1.34-9-3 4-3 9-3z", "M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5", "M3 12c0 1.66 4 3 9 3s9-1.34 9-3"], "chat": ["M7.9 20A9 9 0 1 0 4 16.1L2 22Z", "M8 12h.01", "M12 12h.01", "M16 12h.01"], "sparkle": ["M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.14-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.14a.5.5 0 0 1 .96 0L14.06 8.5A2 2 0 0 0 15.5 9.94l6.14 1.58a.5.5 0 0 1 0 .96L15.5 14.06a2 2 0 0 0-1.44 1.44l-1.58 6.14a.5.5 0 0 1-.96 0z", "M20 3v4", "M22 5h-4"], "forward": ["m18 2 4 4-4 4", "M14 6h8", "M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"], "grow": ["m22 7-8.5 8.5-5-5L2 17", "M16 7h6v6"]};
+document.querySelectorAll("i.ic[data-icon]").forEach((el) => {
+  el.innerHTML = `<svg viewBox="0 0 24 24">${(ICONS[el.dataset.icon] || []).map((d) => `<path d="${d}"/>`).join("")}</svg>`;
+});
+const STAGE = "/stage?code={{CODE}}";
+const deck = document.getElementById("deck");
+const slides = [...deck.querySelectorAll(".slide")];
+const DEMO = slides.indexOf(document.getElementById("demoSlide"));
+let cur = Math.min(Math.max(parseInt(location.hash.slice(1), 10) - 1 || 0, 0), slides.length - 1);
+
+// Wrap each slide's content in a centred 1920x1080 frame; full-width layers (.bg, .slab, .tline) stay outside.
+slides.forEach((sl) => {
+  const frame = document.createElement("div"); frame.className = "frame";
+  [...sl.children].forEach((c) => { if (!c.matches(".slab, .tline, aside.note")) frame.appendChild(c); });
+  sl.appendChild(frame);
+  // text slides: the body sits a little above the middle of the space under the headline
+  sl.querySelectorAll('.in').forEach((inn) => {
+    const a = document.createElement('i'), b = document.createElement('i');
+    a.className = 'sp1'; b.className = 'sp2';
+    inn.children[0].after(a); inn.appendChild(b);
+  });
+});
+function fit() {
+  const s = Math.min(innerWidth / 1920, innerHeight / 1080);
+  deck.style.width = innerWidth / s + "px";
+  deck.style.height = innerHeight / s + "px";
+  deck.style.transform = `scale(${s})`;
+}
+addEventListener("resize", fit); fit();
+
+function drawSegs(slide, on) {
+  slide.querySelectorAll(".seg").forEach((c) => {
+    const v = +c.dataset.v, s = +(c.dataset.s || 0);
+    c.style.strokeDashoffset = -s;
+    c.style.strokeDasharray = on ? `${v} ${100 - v}` : `0 100`;
+  });
+}
+
+function go(n) {
+  cur = Math.min(Math.max(n, 0), slides.length - 1);
+  slides.forEach((s, i) => {
+    const o = i - cur;
+    s.style.transform = `translateX(${o * 100}%)`;
+    s.classList.toggle("active", o === 0);
+    s.classList.toggle("far", Math.abs(o) > 1);
+    s.querySelectorAll("[data-depth]").forEach((el) => { el.style.transform = `translateX(${o * +el.dataset.depth * 520}px)`; });
+    drawSegs(s, o === 0);
+  });
+  history.replaceState(null, "", "#" + (cur + 1));
+  document.getElementById("progress").style.width = `${((cur + 1) / slides.length) * 100}%`;
+  document.getElementById("count").textContent = `${cur + 1} / ${slides.length}`;
+  const note = slides[cur].querySelector("aside.note");
+  document.getElementById("notes").innerHTML = `<b>Slide ${cur + 1}</b> · ` + (note ? note.innerHTML : "");
+  // the live stage loads one slide early, so it is ready when we get there
+  const frame = document.getElementById("stageFrame");
+  if (Math.abs(cur - DEMO) <= 1 && !frame.src) { frame.src = STAGE; frame.onload = () => document.getElementById("frameOff").remove(); }
+  const clip = document.getElementById("boxClip");
+  if (slides[cur].contains(clip)) { clip.currentTime = 0; setTimeout(() => slides[cur].contains(clip) && clip.play().catch(() => {}), 1300); }
+  else clip.pause();
+}
+
+// demo timer
+const T = { total: 90, left: 90, run: null };
+const timerEl = document.getElementById("timer");
+function drawTimer() {
+  const m = Math.floor(Math.max(T.left, 0) / 60), s = Math.max(T.left, 0) % 60;
+  document.getElementById("timerText").textContent = `${m}:${String(s).padStart(2, "0")}`;
+  const p = (Math.max(T.left, 0) / T.total) * 100;
+  document.getElementById("timerRing").style.strokeDasharray = `${p} ${100 - p}`;
+  timerEl.classList.toggle("warn", T.left <= 15 && T.left > 0);
+  timerEl.classList.toggle("done", T.left <= 0);
+  document.getElementById("timerHint").textContent = T.left <= 0 ? "Time · wrap up" : T.run ? "Space to pause" : "Space to start";
+}
+function toggleTimer() {
+  if (T.run) { clearInterval(T.run); T.run = null; }
+  else { if (T.left <= 0) T.left = T.total; T.run = setInterval(() => { T.left--; drawTimer(); if (T.left <= 0) { clearInterval(T.run); T.run = null; drawTimer(); } }, 1000); }
+  drawTimer();
+}
+function resetTimer() { clearInterval(T.run); T.run = null; T.left = T.total; drawTimer(); }
+timerEl.onclick = toggleTimer;
+drawTimer();
+
+// pitch clock (C)
+let clock0 = null;
+setInterval(() => {
+  if (!clock0) return;
+  const s = Math.floor((Date.now() - clock0) / 1000);
+  document.getElementById("clock").textContent = `Pitch ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}, 500);
+
+addEventListener("keydown", (e) => {
+  if (e.target.closest && e.target.closest("input, textarea")) return;
+  const k = e.key;
+  if (["ArrowRight", "PageDown", "ArrowDown"].includes(k)) { go(cur + 1); e.preventDefault(); }
+  else if (["ArrowLeft", "PageUp", "ArrowUp"].includes(k)) { go(cur - 1); e.preventDefault(); }
+  else if (k === "Home") go(0);
+  else if (k === "End") go(slides.length - 1);
+  else if (k === " " && cur === DEMO) { toggleTimer(); e.preventDefault(); }
+  else if (k === " ") { go(cur + 1); e.preventDefault(); }
+  else if ((k === "r" || k === "R") && cur === DEMO) resetTimer();
+  else if ((k === "+" || k === "=") && cur === DEMO) { T.total += 15; T.left += 15; drawTimer(); }
+  else if ((k === "-" || k === "_") && cur === DEMO && T.left > 15) { T.total -= 15; T.left -= 15; drawTimer(); }
+  else if (k === "n" || k === "N") document.getElementById("notes").classList.toggle("on");
+  else if (k === "c" || k === "C") { const el = document.getElementById("clock"); el.classList.toggle("on"); if (!clock0) clock0 = Date.now(); el.textContent = "Pitch 0:00"; }
+  else if (k === "f" || k === "F") { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); }
+  else if (/^[1-9]$/.test(k)) go(+k - 1);
+  else if (k === "0") go(9);
+});
+document.getElementById("prev").onclick = () => go(cur - 1);
+document.getElementById("next").onclick = () => go(cur + 1);
+let tx = null;
+addEventListener("touchstart", (e) => { tx = e.touches[0].clientX; }, { passive: true });
+addEventListener("touchend", (e) => { if (tx === null) return; const dx = e.changedTouches[0].clientX - tx; if (Math.abs(dx) > 60) go(cur + (dx < 0 ? 1 : -1)); tx = null; });
+
+// start without animating in from nowhere
+slides.forEach((s) => (s.style.transition = "none"));
+deck.querySelectorAll("[data-depth]").forEach((el) => (el.style.transition = "none"));
+go(cur);
+requestAnimationFrame(() => requestAnimationFrame(() => {
+  slides.forEach((s) => (s.style.transition = ""));
+  deck.querySelectorAll("[data-depth]").forEach((el) => (el.style.transition = ""));
+}));
+</script>
+</body>
+</html>

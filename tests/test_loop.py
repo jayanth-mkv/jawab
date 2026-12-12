@@ -474,3 +474,17 @@ def test_pitch_businesses_are_ready(client):
     client.post("/api/business/sharma-packaging-indore")
     assert client.get("/stage").status_code == 200
     assert PromiseWatch.PROMISE.search("main Imran bhai se pooch ke batata hoon")
+
+
+def test_pitch_page_fills_number_and_code_from_settings(client, monkeypatch):
+    from app import config
+
+    monkeypatch.setattr(config, "PLIVO_NUMBER", "+919800000001")
+    monkeypatch.setattr(config, "ACCESS_CODE", "test-code")
+    page = client.get("/pitch").text
+    assert "{{" not in page and "+91 98 0000 0001" in page and "/stage?code=test-code" in page
+    assert client.get("/pitch/qr-call.svg").headers["content-type"].startswith("image/svg")
+    assert client.get("/pitch/qr-try.svg").status_code == 200
+    assert client.get("/static/pitch/story/story_dentist.jpg").status_code == 200
+    monkeypatch.setattr(config, "PLIVO_NUMBER", "")
+    assert client.get("/pitch/qr-call.svg").status_code == 404
