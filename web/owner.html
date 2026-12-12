@@ -7,15 +7,18 @@
 </head>
 <body class="owner">
 <header class="top"><a class="brand" href="/" style="text-decoration:none">Jaw<span>ab</span><small>Missed-Answer Loop</small></a>
-  <nav><a href="/try" class="cta">Try it live</a><a href="/call">Customer call</a><a href="/owner" class="on">Owner app</a><a href="/dashboard">Answer Loop</a><a href="/site" target="_blank">Bakery website</a><a href="/demo">Demo video</a></nav>
+  <nav><a href="/try" class="cta">Try it live</a><a href="/call">Customer call</a><a href="/owner" class="on">Owner app</a><a href="/dashboard">Answer Loop</a><a href="/site" target="_blank">Supplier website</a><a href="/demo">Demo video</a></nav>
 </header>
 <main class="wrap" style="max-width:720px">
   <div class="ohead">
     <span class="oavatar">RJ</span>
-    <div><b>Namaste, Ritu ji</b><small>Sweet Crumbs Bakery · Owner</small></div>
+    <div><b>Namaste, Ritu ji</b><small>Sharma Packaging · Owner</small></div>
+    <span class="ocalls" id="liveCalls"><i></i><span id="nLive">0</span></span>
     <span class="oonline"><i></i>Jawab is answering calls</span>
   </div>
   <p class="lead" style="margin:14px 0 0;font-size:15px">Customers asked these and Jawab didn’t guess. Answer in a few seconds: <b>tap the mic and speak</b> (Hindi or English), or type it. Check the draft and confirm. Jawab tells the customer and, if you leave it on, puts the answer on your website.</p>
+  <div class="sec">New orders <span class="count" id="nOrders">0</span><span class="muted" style="font-weight:400">· read back to the buyer, ready for your call</span></div>
+  <section id="orders"></section>
   <div class="sec">Waiting for your answer <span class="count" id="nOpen">0</span></div>
   <section id="open"></section>
   <div class="sec">Ready to publish <span class="count" id="nPub">0</span></div>
@@ -29,7 +32,8 @@
 <script src="/static/voice.js"></script>
 <script>
 const { api, esc, ago } = Jawab;
-let data = { gaps: [], facts: [] }, recording = null, freshIds = new Set();
+let data = { gaps: [], facts: [], orders: [] }, recording = null, freshIds = new Set();
+const liveCalls = new Set();
 const I = {
   mic: '<svg class="i mic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg>',
   stop: '<svg class="i stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>',
@@ -51,6 +55,10 @@ function render() {
   document.getElementById("done").innerHTML = done.length ? `<div class="list">${done.map(doneCard).join("")}</div>` : `<p class="muted none">Nothing yet.</p>`;
   const n = (id, v, hot) => { const el = document.getElementById(id); el.textContent = v; el.classList.toggle("hot", !!hot && v > 0); };
   n("nOpen", open.length, true); n("nPub", pub.length); n("nDone", done.length); n("nFacts", data.facts.length);
+  const orders = data.orders || [];
+  n("nOrders", orders.length, true);
+  document.getElementById("orders").innerHTML = orders.length ? orders.map(orderCard).join("")
+    : `<p class="muted none">No orders yet. When a buyer orders on a call, Jawab reads it back and it lands here.</p>`;
   document.querySelectorAll("details.convo[open] .lines").forEach((l) => { l.scrollTop = l.scrollHeight; });
   document.getElementById("facts").innerHTML = data.facts.length ? `<div class="list facts">${data.facts.map((f) => `<div class="item"><div class="item-body"><b>${esc(f.question)}</b><span>${esc(f.answer)}</span></div>${f.published ? `<span class="pill p-green">On website</span>` : ""}</div>`).join("")}</div>` : `<p class="muted none">Nothing yet.</p>`;
 }
@@ -64,6 +72,39 @@ function contextOf(g) {
     + (lines.length ? `<details class="convo" data-convo="${g.id}" ${openConvos.has(g.id) ? "open" : ""}>
       <summary>Conversation so far <span>· ${lines.length} line${lines.length === 1 ? "" : "s"}</span></summary>
       <div class="lines">${lines.map((l) => `<div class="ln ${l.who === "caller" ? "caller" : "agent"}">${esc(l.text)}</div>`).join("")}</div></details>` : "");
+}
+
+function orderCard(o) {
+  const tel = (o.callback_number || "").replace(/[^0-9+]/g, "");
+  const meta = [o.delivery_city && `📍 ${o.delivery_city}`, o.needed_by && `🗓 by ${o.needed_by}`, o.buyer && `👤 ${o.buyer}`,
+                o.callback_number && `📞 ${o.callback_number}`].filter(Boolean);
+  return `<div class="order ${freshIds.has(o.id) ? "fresh" : ""}">
+    <div class="what">${esc(o.quantity)} · ${esc(o.product)}</div>
+    <span class="pill p-green">New order · ${ago(o.created_at)}</span>
+    ${o.details ? `<div class="det">${esc(o.details)}</div>` : ""}
+    <div class="meta">${meta.map((m) => `<span>${esc(m)}</span>`).join("")}${tel ? `<a class="btn small ink" href="tel:${tel}" style="margin-left:auto">Call back</a>` : ""}</div>
+  </div>`;
+}
+
+// "New order": a two-note chime, then the order read out (like a payment speaker, but for orders).
+function announce(o) {
+  try {
+    const ctx = new AudioContext(), t = ctx.currentTime;
+    [[1046.5, 0], [1568, 0.17]].forEach(([f, d]) => {
+      const osc = ctx.createOscillator(), g = ctx.createGain();
+      osc.frequency.value = f; g.gain.setValueAtTime(0.0001, t + d); g.gain.exponentialRampToValueAtTime(0.5, t + d + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + d + 1.1); osc.connect(g).connect(ctx.destination); osc.start(t + d); osc.stop(t + d + 1.2);
+    });
+    const u = new SpeechSynthesisUtterance(`New order. ${o.quantity} ${o.product}${o.delivery_city ? ", " + o.delivery_city : ""}.`);
+    u.lang = "en-IN"; u.rate = 0.95;
+    setTimeout(() => speechSynthesis.speak(u), 900);
+  } catch {}
+}
+
+function showLive() {
+  const el = document.getElementById("liveCalls");
+  document.getElementById("nLive").textContent = liveCalls.size === 1 ? "1 call on the line" : `${liveCalls.size} calls on the line`;
+  el.classList.toggle("on", liveCalls.size > 0);
 }
 
 function openCard(g) {
@@ -81,7 +122,7 @@ function openCard(g) {
       <div class="recline"><div id="vz-${g.id}"></div><span class="rtime" id="rt-${g.id}">0:00</span></div>
       <button class="rec" data-rec="${g.id}" title="Tap to record, tap again to send" aria-label="Record a voice answer">${I.mic}${I.stop}</button>
     </div>
-    <p class="rstatus" id="rs-${g.id}">${d ? "Draft ready below. Record again to replace it." : "e.g. “Haan, Sunday ko Palasia delivery karte hain, gyarah se paanch baje, assi rupaye charge.”"}</p>
+    <p class="rstatus" id="rs-${g.id}">${d ? "Draft ready below. Record again to replace it." : "e.g. “Pehle order pe aadha advance, aadha dispatch se pehle. Teen order ke baad 30 din ka credit.”"}</p>
     ${d ? draftForm(g) : ""}
   </div>`;
 }
@@ -185,11 +226,20 @@ async function toggleRecord(btn, gapId) {
 }
 
 Jawab.events((m) => {
+  if (m.type === "call") {
+    if (m.status === "started") liveCalls.add(m.call_id);
+    if (m.status === "ended") liveCalls.delete(m.call_id);
+    showLive();
+  }
+  if (m.type === "order" && !(data.orders || []).find((o) => o.id === m.order.id)) {
+    freshIds.add(m.order.id); announce(m.order);
+  }
   if (m.type === "gap" && m.gap.status === "open" && !data.gaps.find((g) => g.id === m.gap.id)) {
     freshIds.add(m.gap.id);
     try { new AudioContext().resume(); navigator.vibrate && navigator.vibrate(200); } catch {}
   }
-  if (["gap", "fact", "reset"].includes(m.type)) { if (recording || editing()) stale = true; else load(); }
+  if (m.type === "reset") { liveCalls.clear(); showLive(); }
+  if (["gap", "fact", "reset", "order"].includes(m.type)) { if (recording || editing()) stale = true; else load(); }
 });
 // Don't re-render (and wipe) a field the owner is typing in; catch up when they leave it.
 let stale = false;

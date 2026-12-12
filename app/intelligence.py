@@ -71,11 +71,11 @@ class CallerContext(BaseModel):
                                              'or "Hindi-English mix". If they asked for a language, that one; otherwise '
                                              "the language of the customer's own lines (not the assistant's).")
     context: str = Field(description="One short English sentence for the owner on what the customer is trying to do, "
-                                     "e.g. \"Birthday party tonight for 15 kids; already asked for a 1 kg eggless cake.\" "
+                                     "e.g. \"Namkeen brand in Raipur; wants 5,000 printed boxes by 20 December.\" "
                                      "Only what the customer said. Empty if the question is all there is.")
 
 
-CONTEXT_PROMPT = """A customer phoned {name} ({city}). The bakery's AI phone assistant could not answer
+CONTEXT_PROMPT = """A customer phoned {name} ({city}). The business's AI phone assistant could not answer
 this question and passed it to the owner: "{question}"
 The customer's own words were: "{caller_words}"
 

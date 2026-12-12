@@ -103,10 +103,10 @@ def faq_jsonld(facts: list[dict]) -> dict:
 
 @app.get("/site", response_class=HTMLResponse, include_in_schema=False)
 async def site() -> HTMLResponse:
-    """The bakery's public page. Published facts become visible FAQ + FAQPage JSON-LD."""
+    """The business's public page. Published facts become visible FAQ + FAQPage JSON-LD."""
     facts = [f for f in await store.list_facts() if f["status"] == "confirmed" and f.get("published")]
     business_ld = {
-        "@context": "https://schema.org", "@type": "Bakery", "name": PROFILE["name"],
+        "@context": "https://schema.org", "@type": "LocalBusiness", "name": PROFILE["name"],
         "address": PROFILE["address"], "telephone": PROFILE["phone"], "openingHours": PROFILE["hours"],
         "url": f"{config.PUBLIC_BASE_URL}/site",
     }
@@ -150,7 +150,8 @@ def metrics(gaps: list[dict]) -> dict:
 async def state(request: Request) -> dict:
     check_code(code_of(request))
     gaps = await store.list_gaps()
-    return {"profile": PROFILE, "facts": await store.list_facts(), "gaps": gaps, "metrics": metrics(gaps)}
+    return {"profile": PROFILE, "facts": await store.list_facts(), "gaps": gaps, "orders": await store.list_orders(),
+            "metrics": metrics(gaps)}
 
 
 @app.get("/api/events")
@@ -391,7 +392,7 @@ async def call(ws: WebSocket) -> None:
         events.publish("gap", gap=callback_gap)
         lrq.send_content(types.Content(role="user", parts=[types.Part(text="[CALL_CONNECTED] The customer picked up. Speak now.")]))
     else:
-        # The bakery picks up with a greeting, so the caller never hears dead air.
+        # The business picks up with a greeting, so the caller never hears dead air.
         lrq.send_content(types.Content(role="user", parts=[types.Part(text="[CALL_CONNECTED] Incoming call. Answer the phone now.")]))
 
     async def upstream() -> None:
@@ -444,8 +445,8 @@ async def call(ws: WebSocket) -> None:
                         await ws.send_bytes(part.inline_data.data)
             for fc in event.get_function_calls() or []:
                 await ws.send_text(json.dumps({"type": "tool", "name": fc.name, "args": fc.args}))
-                if fc.name == "report_unanswered_question":
-                    promises.report()
+                if fc.name in ("report_unanswered_question", "save_order"):
+                    promises.report()  # "Ritu ji will call you back" is expected after either one
                 if fc.name == "end_call":
                     end_reason = (fc.args or {}).get("reason", "")
                     ending.set()

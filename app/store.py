@@ -1,6 +1,7 @@
 """Facts ledger and gap tracker, backed by Firestore (prod) or memory (dev/tests).
 
 A *fact* is something the owner has confirmed; only confirmed facts may be spoken.
+An *order* is what a caller asked to buy, read back to them and saved for the owner to call back.
 A *gap* is a customer question the agent could not answer from confirmed facts. Its
 status moves forward through the Missed-Answer Loop:
 
@@ -30,6 +31,7 @@ class MemoryStore:
     def __init__(self) -> None:
         self.facts: dict[str, dict[str, Any]] = {}
         self.gaps: dict[str, dict[str, Any]] = {}
+        self.orders: dict[str, dict[str, Any]] = {}
 
     async def list_facts(self) -> list[dict[str, Any]]:
         return sorted(self.facts.values(), key=lambda f: f["created_at"])
@@ -51,9 +53,17 @@ class MemoryStore:
     async def get_gap(self, gap_id: str) -> dict[str, Any] | None:
         return self.gaps.get(gap_id)
 
+    async def list_orders(self) -> list[dict[str, Any]]:
+        return sorted(self.orders.values(), key=lambda o: o["created_at"], reverse=True)
+
+    async def put_order(self, order: dict[str, Any]) -> dict[str, Any]:
+        self.orders[order["id"]] = order
+        return order
+
     async def clear(self) -> None:
         self.facts.clear()
         self.gaps.clear()
+        self.orders.clear()
 
 
 class FirestoreStore:
@@ -64,6 +74,7 @@ class FirestoreStore:
         root = self.db.collection("businesses").document(config.BUSINESS_ID)
         self.facts_col = root.collection("facts")
         self.gaps_col = root.collection("gaps")
+        self.orders_col = root.collection("orders")
 
     async def list_facts(self) -> list[dict[str, Any]]:
         docs = [d.to_dict() async for d in self.facts_col.stream()]
@@ -89,9 +100,17 @@ class FirestoreStore:
         snap = await self.gaps_col.document(gap_id).get()
         return snap.to_dict() if snap.exists else None
 
+    async def list_orders(self) -> list[dict[str, Any]]:
+        docs = [d.to_dict() async for d in self.orders_col.stream()]
+        return sorted(docs, key=lambda o: o["created_at"], reverse=True)
+
+    async def put_order(self, order: dict[str, Any]) -> dict[str, Any]:
+        await self.orders_col.document(order["id"]).set(order)
+        return order
+
     async def clear(self) -> None:
         batch, n = self.db.batch(), 0
-        for col in (self.facts_col, self.gaps_col):
+        for col in (self.facts_col, self.gaps_col, self.orders_col):
             async for d in col.stream():
                 batch.delete(d.reference)
                 n += 1

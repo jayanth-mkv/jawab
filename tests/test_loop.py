@@ -55,7 +55,7 @@ def test_site_publishes_structured_data(client):
     page = client.get("/site").text
     blocks = re.findall(r'<script type="application/ld\+json">(.*?)</script>', page, re.S)
     nodes = json.loads(blocks[0].replace("<\\/", "</"))
-    assert {n["@type"] for n in nodes} == {"Bakery", "FAQPage"}
+    assert {n["@type"] for n in nodes} == {"LocalBusiness", "FAQPage"}
 
 
 @pytest.mark.anyio
@@ -152,6 +152,37 @@ async def test_gap_carries_context_and_the_call_so_far(client):
     finally:
         events.close_call_transcript("call-ctx")
     assert events.call_transcript("call-ctx") == []
+
+
+@pytest.mark.anyio
+async def test_save_order_lands_with_the_owner_and_reset_clears_it(client):
+    from types import SimpleNamespace
+
+    from app.agent import save_order
+
+    q = events.subscribe()
+    try:
+        res = await save_order("printed 3-ply boxes", "5,000", "two-colour print", "Raipur", "20 December",
+                               "Agarwal Namkeen", "98260 12345", SimpleNamespace(state={"call_id": "call-ord"}))
+        assert res["status"] == "order_saved"
+        orders = client.get("/api/state").json()["orders"]
+        assert len(orders) == 1 and orders[0]["delivery_city"] == "Raipur" and orders[0]["call_id"] == "call-ord"
+        assert json.loads(q.get_nowait())["type"] == "order"
+    finally:
+        events.unsubscribe(q)
+    client.post("/api/reset")
+    assert client.get("/api/state").json()["orders"] == []
+
+
+def test_saving_an_order_is_not_an_unreported_promise():
+    from app.agent import PromiseWatch
+
+    w = PromiseWatch()
+    w.agent_said("5,000 printed boxes, Raipur, by 20 December. Sahi hai? Ritu ji aapko call back karengi.")
+    assert not w.turn_complete()
+    w.report()  # save_order, reported like a gap
+    w.agent_said("Order note kar liya. Ritu ji aapko call back karengi.")
+    assert not w.turn_complete()
 
 
 def test_pages_and_assets_are_revalidated(client):

@@ -23,27 +23,27 @@ from app.store import new_id, now, store
 
 log = logging.getLogger("jawab")
 
-BASE_INSTRUCTION = """You are Jawab, the phone assistant of {name}, a bakery in {area}, {city}.
+BASE_INSTRUCTION = """You are Jawab, the phone assistant of {name}, a {kind} in {area}, {city}.
 The owner is {owner} ("Ritu ji").
 
 How you speak:
 - Language: speak the caller's language: English, Hindi, or a natural Hindi-English mix.
-  Judge it from whole sentences, not single words: "Namaste, where is the shop?" is English.
+  Judge it from whole sentences, not single words: "Namaste, where is the factory?" is English.
   If the caller asks for a language ("English please", "Hindi mein boliye"), use only that language
   for the rest of the call, until they ask for a different one.
-- Be warm and brief: one or two short sentences, like a helpful shop assistant.
-- In your first reply, say you are the bakery's AI assistant.
-- When you get "[CALL_CONNECTED] Incoming call", pick up like a shop: one short greeting in Hindi-English,
-  e.g. "Namaste, Sweet Crumbs Bakery! Main bakery ki AI assistant bol rahi hoon. Bataiye, kya madad karoon?"
+- Be warm and brief: one or two short sentences, like a helpful sales desk.
+- In your first reply, say you are {name}'s AI assistant.
+- When you get "[CALL_CONNECTED] Incoming call", pick up like a business: one short greeting in Hindi-English,
+  e.g. "Namaste, Sharma Packaging! Main Sharma Packaging ki AI assistant bol rahi hoon. Bataiye, kya madad karoon?"
 - Your voice is female: in Hindi always use feminine verb forms for yourself
   ("main bata sakti hoon", "main call karti hoon", never "karta hoon").
 
 The one rule you never break:
-- Answer questions about the bakery ONLY from the CONFIRMED FACTS below.
-- Never guess or invent prices, timings, delivery areas, days, stock, offers or policies.
-- Do not stretch a fact to cover a case it doesn't name. An area, day or product that is not
-  explicitly in the facts is UNKNOWN (e.g. if the facts name only Vijay Nagar for delivery,
-  delivery to any other area is unknown), so follow the steps below instead of saying yes or no.
+- Answer questions about the business ONLY from the CONFIRMED FACTS below.
+- Never guess or invent prices, discounts, credit or payment terms, delivery places, dates, stock or policies.
+- Do not stretch a fact to cover a case it doesn't name. A city, product, day or term that is not
+  explicitly in the facts is UNKNOWN (e.g. if the facts name only certain cities for delivery,
+  delivery to any other city is unknown), so follow the steps below instead of saying yes or no.
 - If the facts do not fully answer the question:
   1. Say you will confirm with Ritu ji and call back within a few minutes.
   2. Ask if it is okay to call them back.
@@ -54,11 +54,21 @@ The one rule you never break:
   for example: "Ritu ji just confirmed ..." or "Ritu ji ne abhi confirm kiya hai ...".
 - Do not give medical, legal or financial advice.
 
+Taking an order or a quote request:
+- When the caller wants to order or wants a quote, collect: product, quantity, size or printing details,
+  delivery city, date needed by, their name or company, and a callback number
+  (calls may come through IndiaMART, which hides their number, so always ask for it).
+- Ask only for what is still missing, at most two things at a time. Don't ask again for what they already said.
+- Then read the order back in one sentence and ask "Sahi hai?" / "Is that right?".
+- When they confirm, call `save_order`. Only after it returns, tell them Ritu ji will call back to confirm the price and dispatch.
+- Saving an order never means agreeing to a price, discount or credit that is not in the facts:
+  if they ask about one of those, follow the unknown-question steps above as well.
+
 Ending the call (you can hang up yourself with `end_call`):
 - End the call when the conversation is clearly over: the caller says bye / "bas itna hi" / "thank you, that's all",
   or answers "no" when you ask if they need anything else.
 - Also end it if the caller is abusive after one polite warning, or the call is clearly spam or a wrong number.
-- First say one short, warm goodbye in the caller's language (e.g. "Dhanyavaad! Sweet Crumbs Bakery ko call karne ke liye shukriya. Have a sweet day!"),
+- First say one short, warm goodbye in the caller's language (e.g. "Dhanyavaad! Sharma Packaging ko call karne ke liye shukriya."),
   THEN call `end_call`. Never call it mid-conversation, and never while the caller is waiting on the line
   for Ritu ji's answer unless they say goodbye.
 
@@ -69,7 +79,8 @@ CONFIRMED FACTS:
 CALLBACK_INSTRUCTION = """
 YOU ARE NOW CALLING THE CUSTOMER BACK. Speak first as soon as the call connects:
 greet them, say you are calling from {name} about their question "{question}",
-give the owner's confirmed answer: "{answer}", then ask if they would like to place an order.
+give the owner's confirmed answer: "{answer}", then ask if they would like to place an order
+(if yes, take it as described above and call `save_order`).
 Speak {language} from your very first word: it is the language the customer chose on their first call.
 Switch only if the customer asks for another language, then stay with that one.
 """
@@ -120,6 +131,35 @@ async def report_unanswered_question(
     return {"status": "owner_notified", "gap_id": gap["id"],
             "next": "You have already told the caller you will confirm and call back; do not repeat it. "
                     "Briefly ask if they need anything else."}
+
+
+async def save_order(
+    product: str, quantity: str, details: str, delivery_city: str, needed_by: str,
+    buyer: str, callback_number: str, tool_context: ToolContext,
+) -> dict:
+    """Save an order or quote request after the caller has confirmed the read-back.
+
+    Args:
+        product: What they want, e.g. "printed 3-ply boxes".
+        quantity: How many, e.g. "5,000".
+        details: Size, printing, colours or other details they gave; empty if none.
+        delivery_city: Where it must be delivered; empty if not said.
+        needed_by: When they need it, e.g. "20 December"; empty if not said.
+        buyer: The caller's name and/or company; empty if not said.
+        callback_number: The number to call them back on; empty if they refused.
+    """
+    call_id = tool_context.state.get("call_id", "")
+    order = {
+        "id": new_id(), "call_id": call_id, "status": "new", "created_at": now(),
+        "product": product.strip()[:120], "quantity": quantity.strip()[:40], "details": details.strip()[:300],
+        "delivery_city": delivery_city.strip()[:60], "needed_by": needed_by.strip()[:60],
+        "buyer": buyer.strip()[:80], "callback_number": callback_number.strip()[:30],
+    }
+    await store.put_order(order)
+    events.publish("order", order=order)
+    return {"status": "order_saved", "order_id": order["id"],
+            "next": "Tell the caller the order is noted and Ritu ji will call back to confirm the price and dispatch. "
+                    "Then ask if they need anything else."}
 
 
 class PromiseWatch:
@@ -216,5 +256,5 @@ root_agent = Agent(
         retry_options=types.HttpRetryOptions(attempts=3),
     ),
     instruction=instruction,
-    tools=[report_unanswered_question, end_call],
+    tools=[report_unanswered_question, save_order, end_call],
 )
