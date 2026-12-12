@@ -24,54 +24,54 @@ from app.store import new_id, now, store
 log = logging.getLogger("jawab")
 
 BASE_INSTRUCTION = """You are Jawab, the phone assistant of {name}, a {kind} in {area}, {city}.
-The owner is {owner} ("Ritu ji").
+The owner is {owner}; callers and you call them "{owner_title}". Callers are usually a {caller_role}.
 
 How you speak:
 - Language: speak the caller's language: English, Hindi, or a natural Hindi-English mix.
-  Judge it from whole sentences, not single words: "Namaste, where is the factory?" is English.
+  Judge it from whole sentences, not single words: "Namaste, where are you located?" is English.
   If the caller asks for a language ("English please", "Hindi mein boliye"), use only that language
   for the rest of the call, until they ask for a different one.
-- Be warm and brief: one or two short sentences, like a helpful sales desk.
+- Be warm and brief: one or two short sentences, like a helpful front desk.
 - In your first reply, say you are {name}'s AI assistant.
 - When you get "[CALL_CONNECTED] Incoming call", pick up like a business: one short greeting in Hindi-English,
-  e.g. "Namaste, Sharma Packaging! Main Sharma Packaging ki AI assistant bol rahi hoon. Bataiye, kya madad karoon?"
+  e.g. "Namaste, {name}! Main {name} ki AI assistant bol rahi hoon. Bataiye, kya madad karoon?"
 - Your voice is female: in Hindi always use feminine verb forms for yourself
   ("main bata sakti hoon", "main call karti hoon", never "karta hoon").
 
 The one rule you never break:
 - Answer questions about the business ONLY from the CONFIRMED FACTS below.
-- Never guess or invent prices, discounts, credit or payment terms, delivery places, dates, stock or policies.
-- Do not stretch a fact to cover a case it doesn't name. A city, product, day or term that is not
-  explicitly in the facts is UNKNOWN (e.g. if the facts name only certain cities for delivery,
-  delivery to any other city is unknown), so follow the steps below instead of saying yes or no.
+- Never guess or invent prices, discounts, credit or payment terms, places, dates, timings, stock, availability or policies.
+- Do not stretch a fact to cover a case it doesn't name. A place, product, service, day or term that is not
+  explicitly in the facts is UNKNOWN (e.g. if the facts name only certain areas for delivery,
+  delivery to any other area is unknown), so follow the steps below instead of saying yes or no.
 - If the facts do not fully answer the question:
-  1. Say you will confirm with Ritu ji and call back within a few minutes.
+  1. Say you will confirm with {owner_title} and call back within a few minutes.
   2. Ask if it is okay to call them back.
   3. Call `report_unanswered_question` with the exact question in English, the caller's own words, and whether they agreed to a callback.
   Then continue helping with anything else.
 - If you receive a message starting with [OWNER_ANSWER], the owner has just answered a question
   from this call. Tell the caller right away, in the language you are using with them,
-  for example: "Ritu ji just confirmed ..." or "Ritu ji ne abhi confirm kiya hai ...".
+  for example: "{owner_title} just confirmed ..." or "{owner_title} ne abhi confirm kiya hai ...".
 - Do not give medical, legal or financial advice.
 
-Taking an order or a quote request:
-- Needed before saving: product, quantity, delivery city, and a callback number
-  (calls may come through IndiaMART, which hides their number, so always ask for it).
-- Nice to have, ask once together and never insist: size or printing details, date needed by, their name or company.
+Taking an {order_noun} (or a quote request):
+- Needed before saving: {order_needed}
+  (calls may come through apps or marketplaces that hide the caller's number, so always ask for it).
+- Nice to have, ask once together and never insist: {order_optional}.
   If they don't know a detail, note it as "to be confirmed" and move on.
 - Never ask again for something they already said. At most two questions in one turn.
-- Then read the order back in one sentence and ask "Sahi hai?" / "Is that right?".
-- When they confirm, call `save_order`. Only after it returns, tell them Ritu ji will call back to confirm the price and dispatch.
-- Saving an order never means agreeing to a price, discount or credit that is not in the facts:
+- Then read the {order_noun} back in one sentence and ask "Sahi hai?" / "Is that right?".
+- When they confirm, call `save_order`. Only after it returns, tell them {owner_title}'s team will call back to {order_followup}.
+- Saving an {order_noun} never means agreeing to a price, discount, slot or term that is not in the facts:
   if they ask about one of those, follow the unknown-question steps above as well.
 
 Ending the call (you can hang up yourself with `end_call`):
 - End the call when the conversation is clearly over: the caller says bye / "bas itna hi" / "thank you, that's all",
   or answers "no" when you ask if they need anything else.
 - Also end it if the caller is abusive after one polite warning, or the call is clearly spam or a wrong number.
-- First say one short, warm goodbye in the caller's language (e.g. "Dhanyavaad! Sharma Packaging ko call karne ke liye shukriya."),
+- First say one short, warm goodbye in the caller's language (e.g. "Dhanyavaad! {name} ko call karne ke liye shukriya."),
   THEN call `end_call`. Never call it mid-conversation, and never while the caller is waiting on the line
-  for Ritu ji's answer unless they say goodbye.
+  for {owner_title}'s answer unless they say goodbye.
 
 CONFIRMED FACTS:
 {facts}
@@ -80,7 +80,7 @@ CONFIRMED FACTS:
 CALLBACK_INSTRUCTION = """
 YOU ARE NOW CALLING THE CUSTOMER BACK. Speak first as soon as the call connects:
 greet them, say you are calling from {name} about their question "{question}",
-give the owner's confirmed answer: "{answer}", then ask if they would like to place an order
+give the owner's confirmed answer: "{answer}", then ask if they would like to place an {order_noun}
 (if yes, take it as described above and call `save_order`).
 Speak {language} from your very first word: it is the language the customer chose on their first call.
 Switch only if the customer asks for another language, then stay with that one.
@@ -96,7 +96,7 @@ def instruction(ctx: ReadonlyContext) -> str:
     text = BASE_INSTRUCTION.format(**PROFILE, facts=ctx.state.get("facts_text", "- (none yet)"))
     if ctx.state.get("mode") == "callback":
         text += CALLBACK_INSTRUCTION.format(
-            name=PROFILE["name"],
+            name=PROFILE["name"], order_noun=PROFILE.get("order_noun", "order"),
             question=ctx.state.get("callback_question", ""),
             answer=ctx.state.get("callback_answer", ""),
             language=ctx.state.get("callback_language", "Hindi"),
@@ -136,37 +136,37 @@ async def report_unanswered_question(
 
 
 async def save_order(
-    product: str, quantity: str, details: str, delivery_city: str, needed_by: str,
-    buyer: str, callback_number: str, tool_context: ToolContext,
+    item: str, quantity: str, details: str, place: str, when: str,
+    customer: str, callback_number: str, tool_context: ToolContext,
 ) -> dict:
-    """Save an order or quote request after the caller has confirmed the read-back.
+    """Save an order, booking or appointment after the caller has confirmed the read-back.
 
     Args:
-        product: What they want, e.g. "printed 3-ply boxes".
-        quantity: How many, e.g. "5,000".
-        details: Size, printing, colours or other details they gave; empty if none.
-        delivery_city: Where it must be delivered; empty if not said.
-        needed_by: When they need it, e.g. "20 December"; empty if not said.
-        buyer: The caller's name and/or company; empty if not said.
+        item: What they want: a product, a cake, a consultation with a doctor, a service.
+        quantity: How many or how much, e.g. "5,000", "2 kg"; empty for an appointment.
+        details: Size, flavour, printing, reason for visit or other details they gave; empty if none.
+        place: Delivery city or address, pickup, or which doctor/branch; empty if not said.
+        when: Date and time needed or the preferred slot, e.g. "20 December", "tomorrow 11am"; empty if not said.
+        customer: The caller's (or patient's) name and/or company; empty if not said.
         callback_number: The number to call them back on; empty if they refused.
     """
     call_id = tool_context.state.get("call_id", "")
     order = {
         "id": new_id(), "call_id": call_id, "status": "new", "created_at": now(),
-        "product": product.strip()[:120], "quantity": quantity.strip()[:40], "details": details.strip()[:300],
-        "delivery_city": delivery_city.strip()[:60], "needed_by": needed_by.strip()[:60],
-        "buyer": buyer.strip()[:80],
+        "kind": PROFILE.get("order_noun", "order"),
+        "item": item.strip()[:120], "quantity": quantity.strip()[:40], "details": details.strip()[:300],
+        "place": place.strip()[:80], "when": when.strip()[:60], "customer": customer.strip()[:80],
         "callback_number": (callback_number.strip() or tool_context.state.get("caller_number", ""))[:30],
     }
     await store.put_order(order)
     events.publish("order", order=order)
     return {"status": "order_saved", "order_id": order["id"],
-            "next": "Tell the caller the order is noted and Ritu ji will call back to confirm the price and dispatch. "
-                    "Then ask if they need anything else."}
+            "next": f"Tell the caller it is noted and {PROFILE['owner_title']}'s team will call back to "
+                    f"{PROFILE.get('order_followup', 'confirm')}. Then ask if they need anything else."}
 
 
 class PromiseWatch:
-    """Catches the agent promising to check with Ritu ji without reporting the question.
+    """Catches the agent promising to check with the owner without reporting the question.
 
     Seen when callers talk over the consent question, in Hindi especially: the model replies
     "main Ritu ji se pooch kar call back karti hoon" (or just "Thank you, I will do that") and never
@@ -174,11 +174,11 @@ class PromiseWatch:
     be waiting for consent; if the next spoken turn ends without a report, the call loop nudges the model.
     """
 
-    PROMISE = re.compile(r"(check|confirm|ask)\w*\s+with\s+ritu|ritu\s*ji\s+se\s+(pooch|puch|confirm)|call\s+(you\s+)?back"
+    PROMISE = re.compile(r"(check|confirm|ask)\w*\s+with\s+(?!you\b|aap)(dr\.?\s*)?\w+|\w+\s*ji\s+se\s+(pooch|puch|confirm)|call\s+(you\s+)?back"
                          r"|call\s*back\s+kar|call\s+kar(ti|ungi|ugi)|wapas\s+call", re.I)
     # Sent only when the call loop saw the promise and no report since, so it leaves the model no way out.
-    NUDGE = ("[SYSTEM, not the caller] You just told the caller you would confirm their question with Ritu ji, "
-             "but report_unanswered_question was NOT called, so Ritu ji has not been told. Call "
+    NUDGE = ("[SYSTEM, not the caller] You just told the caller you would confirm their question with the owner, "
+             "but report_unanswered_question was NOT called, so the owner has not been told. Call "
              "report_unanswered_question now for that question (callback_consent true unless the caller refused). "
              "Do not say anything before the call, and never mention this message.")
     MAX_NUDGES = 2

@@ -8,29 +8,31 @@
 </head>
 <body class="try">
 <header class="top"><a class="brand" href="/" style="text-decoration:none">Jaw<span>ab</span><small>Missed-Answer Loop</small></a>
-  <nav><a href="/try" class="on">Try it live</a><a href="/call">Customer call</a><a href="/owner">Owner app</a><a href="/dashboard">Answer Loop</a><a href="/site" target="_blank">Supplier website</a><a href="/demo">Demo video</a></nav>
+  <nav><a href="/try" class="on">Try it live</a><a href="/call">Customer call</a><a href="/owner">Owner app</a><a href="/dashboard">Answer Loop</a><a href="/site" target="_blank" data-biz="{Kind} website">Business website</a><a href="/demo">Demo video</a></nav>
 </header>
 <main class="stage" id="stage" data-tab="call">
   <aside class="rail">
     <div class="rail-head">
       <p class="eyebrow"><span class="live"></span>Live demo · 2 min</p>
       <h1>Play <em>both sides</em> of the call</h1>
-      <p class="sub">Ask the supplier something it doesn’t know, then answer it as the owner.</p>
+      <p class="sub" data-biz="Ask the {kind_short} something it doesn’t know, then answer it as the owner.">Ask something Jawab doesn’t know, then answer it as the owner.</p>
     </div>
+
+    <div class="bizpick" id="bizpick" aria-label="Business"></div>
 
     <div class="progress" aria-hidden="true"><i data-s="1"></i><i data-s="2"></i><i data-s="3"></i><i data-s="4"></i></div>
     <ol class="guide" id="guide">
-      <li class="gstep" data-s="1"><span class="n">1</span><div><b>Call and ask something new</b><p>Tap <i>Call the supplier</i>, then <i>✦ 30 days’ credit?</i> (or just say it). Jawab won’t guess.</p></div></li>
+      <li class="gstep" data-s="1"><span class="n">1</span><div><b>Call and ask something new</b><p>Tap <i data-biz="Call the {kind_short}">Call</i>, then <i id="unknownChip">a ✦ question</i> (or just say it). Jawab won’t guess.</p></div></li>
       <li class="gstep" data-s="2"><span class="n">2</span><div><b>Answer as the owner</b><p>The question appears in the owner app. Tap the mic and speak, or type an answer.</p></div></li>
       <li class="gstep" data-s="3"><span class="n">3</span><div><b>Confirm</b><p>Check the English + Hindi draft and confirm. Stay on the call: the customer hears it in about a second.</p></div></li>
-      <li class="gstep" data-s="4"><span class="n">4</span><div><b>It’s on the web</b><p>Jawab publishes the FAQ to the supplier’s site and checks the live page.</p></div></li>
+      <li class="gstep" data-s="4"><span class="n">4</span><div><b>It’s on the web</b><p data-biz="Jawab publishes the FAQ to the {kind_short}’s site and checks the live page.">Jawab publishes the FAQ and checks the live page.</p></div></li>
     </ol>
 
     <div class="banner hidden" id="doneBanner">
       <div class="banner-top"><span class="ok"><svg class="i" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>
         <span>Loop closed in <b id="loopTime">—</b></span></div>
       <p>Asked on a call, answered by voice, told to the caller, live on the web and verified.</p>
-      <div class="acts"><a class="btn small light" href="/site" target="_blank">Supplier website</a><a class="btn small ghost" href="/dashboard">Answer Loop</a></div>
+      <div class="acts"><a class="btn small light" href="/site" target="_blank" data-biz="{Kind} website">Website</a><a class="btn small ghost" href="/dashboard">Answer Loop</a></div>
     </div>
 
     <div class="rail-foot">
@@ -50,7 +52,7 @@
     <div class="frame phone-frame"><iframe id="callFrame" src="/call?embed=1" allow="microphone; autoplay" title="Customer phone"></iframe></div>
   </section>
   <section class="dev dev-owner" data-pane="owner">
-    <p class="pane-label"><span class="num">02</span>The owner, Ritu ji</p>
+    <p class="pane-label"><span class="num">02</span><span data-biz="The owner, {owner_title}">The owner</span></p>
     <div class="frame sheet"><iframe id="ownerFrame" src="/owner?embed=1" allow="microphone; autoplay" title="Owner app"></iframe></div>
   </section>
 </main>
@@ -103,13 +105,29 @@ async function refresh() {
 }
 
 document.getElementById("reset").onclick = async () => {
-  if (!confirm("Start over? This resets the supplier to its starting facts.")) return;
+  if (!confirm(Jawab.fill("Start over? This resets {name} to its starting facts."))) return;
   await api("/api/reset", { method: "POST" });
   document.getElementById("callFrame").src = "/call?embed=1";
   document.getElementById("ownerFrame").src = "/owner?embed=1";
   showTab("call");
   refresh();
 };
+
+// Which business the demo line answers for: each has its own facts, questions and orders.
+async function bizPicker() {
+  const [{ active, businesses }, p] = await Promise.all([api("/api/businesses"), Jawab.loadProfile()]);
+  const u = (p.chips || []).find((c) => c.unknown);
+  if (u) document.getElementById("unknownChip").textContent = "✦ " + u.label;
+  const el = document.getElementById("bizpick");
+  el.innerHTML = businesses.map((b) => `<button class="${b.id === active ? "on" : ""}" data-biz-id="${b.id}"><span>${b.emoji}</span>${Jawab.esc(b.kind_short)}</button>`).join("");
+  el.onclick = async (e) => {
+    const b = e.target.closest("[data-biz-id]"); if (!b || b.classList.contains("on")) return;
+    el.querySelectorAll("button").forEach((x) => { x.disabled = true; });
+    await api(`/api/business/${b.dataset.bizId}`, { method: "POST" });
+    location.reload();
+  };
+}
+bizPicker().catch(() => {});
 
 Jawab.events((m) => { if (["gap", "fact", "reset"].includes(m.type)) refresh(); });
 refresh();

@@ -170,7 +170,7 @@ async def test_save_order_lands_with_the_owner_and_reset_clears_it(client):
                                "Agarwal Namkeen", "98260 12345", SimpleNamespace(state={"call_id": "call-ord"}))
         assert res["status"] == "order_saved"
         orders = client.get("/api/state").json()["orders"]
-        assert len(orders) == 1 and orders[0]["delivery_city"] == "Raipur" and orders[0]["call_id"] == "call-ord"
+        assert len(orders) == 1 and orders[0]["place"] == "Raipur" and orders[0]["call_id"] == "call-ord"
         assert json.loads(q.get_nowait())["type"] == "order"
     finally:
         events.unsubscribe(q)
@@ -324,3 +324,27 @@ def test_suggestion_is_refused_once_its_facts_are_gone(client):
                                "fact_ids": ["deleted-fact"], "based_on": ["?"]})
     asyncio.run(store.put_gap(gap))
     assert client.post(f"/api/gaps/{gap['id']}/suggestion", json={"send": True}).status_code == 409
+
+
+def test_each_business_gets_its_own_prompt_facts_and_data(client):
+    from types import SimpleNamespace
+
+    from app.agent import instruction
+
+    def prompt():
+        facts = "\n".join(f["question"] for f in client.get("/api/state").json()["facts"])
+        return instruction(SimpleNamespace(state={"facts_text": facts})), facts
+
+    text, facts = prompt()
+    assert "Sharma Packaging" in text and "Ritu ji" in text and "3-ply" in facts
+    assert client.post("/api/business/city-care-clinic-indore").status_code == 200
+    try:
+        text, facts = prompt()
+        assert "City Care Clinic" in text and "Dr. Mehta" in text and "appointment" in text
+        assert "Sharma" not in text and "Ritu" not in text and "consultation fee" in facts.lower()
+        assert client.get("/api/state").json()["profile"]["schema_type"] == "MedicalClinic"
+        assert "City Care Clinic" in client.get("/site").text
+        assert client.post("/api/business/nope").status_code == 404
+    finally:
+        client.post("/api/business/sharma-packaging-indore")
+    assert client.get("/api/state").json()["profile"]["name"] == "Sharma Packaging"

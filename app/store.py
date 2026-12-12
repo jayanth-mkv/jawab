@@ -28,10 +28,30 @@ def new_id() -> str:
 
 
 class MemoryStore:
+    """Per-business data in memory: profile, facts, gaps and orders of the business in use."""
+
     def __init__(self) -> None:
-        self.facts: dict[str, dict[str, Any]] = {}
-        self.gaps: dict[str, dict[str, Any]] = {}
-        self.orders: dict[str, dict[str, Any]] = {}
+        self.business_id = config.BUSINESS_ID
+        self._data: dict[str, dict[str, Any]] = {}
+        self._active: str | None = None
+        self.use(self.business_id)
+
+    def use(self, business_id: str) -> None:
+        self.business_id = business_id
+        d = self._data.setdefault(business_id, {"profile": None, "facts": {}, "gaps": {}, "orders": {}})
+        self.facts, self.gaps, self.orders = d["facts"], d["gaps"], d["orders"]
+
+    async def get_profile(self) -> dict[str, Any] | None:
+        return self._data[self.business_id]["profile"]
+
+    async def put_profile(self, profile: dict[str, Any]) -> None:
+        self._data[self.business_id]["profile"] = profile
+
+    async def get_active(self) -> str | None:
+        return self._active
+
+    async def set_active(self, business_id: str) -> None:
+        self._active = business_id
 
     async def list_facts(self) -> list[dict[str, Any]]:
         return sorted(self.facts.values(), key=lambda f: f["created_at"])
@@ -71,10 +91,29 @@ class FirestoreStore:
         from google.cloud import firestore
 
         self.db = firestore.AsyncClient(project=config.PROJECT or None)
-        root = self.db.collection("businesses").document(config.BUSINESS_ID)
-        self.facts_col = root.collection("facts")
-        self.gaps_col = root.collection("gaps")
-        self.orders_col = root.collection("orders")
+        self.use(config.BUSINESS_ID)
+
+    def use(self, business_id: str) -> None:
+        """Point at businesses/{business_id}: its profile doc and its facts, gaps and orders."""
+        self.business_id = business_id
+        self.root = self.db.collection("businesses").document(business_id)
+        self.facts_col = self.root.collection("facts")
+        self.gaps_col = self.root.collection("gaps")
+        self.orders_col = self.root.collection("orders")
+
+    async def get_profile(self) -> dict[str, Any] | None:
+        snap = await self.root.get()
+        return (snap.to_dict() or {}).get("profile") if snap.exists else None
+
+    async def put_profile(self, profile: dict[str, Any]) -> None:
+        await self.root.set({"profile": profile}, merge=True)
+
+    async def get_active(self) -> str | None:
+        snap = await self.db.collection("settings").document("demo").get()
+        return (snap.to_dict() or {}).get("business_id") if snap.exists else None
+
+    async def set_active(self, business_id: str) -> None:
+        await self.db.collection("settings").document("demo").set({"business_id": business_id}, merge=True)
 
     async def list_facts(self) -> list[dict[str, Any]]:
         docs = [d.to_dict() async for d in self.facts_col.stream()]

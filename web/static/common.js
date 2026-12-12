@@ -57,5 +57,22 @@ const Jawab = (() => {
     ["verified", "Verified live"],
   ];
 
-  return { api, events, esc, ago, secs, code, askCode, embedded, STEPS };
+  // The business in use. Pages hold templates like data-biz="Call the {kind_short}" and are filled from its
+  // profile, so the same pages serve any business ({Kind} is kind_short capitalised).
+  let profile = null;
+  const fill = (t) => String(t).replace(/\{(\w+)\}/g, (_, k) =>
+    k === "Kind" ? (profile.kind_short || "").replace(/^./, (c) => c.toUpperCase()) : (profile[k] ?? ""));
+  const applyProfile = (root = document) => {
+    root.querySelectorAll("[data-biz]").forEach((el) => { el.textContent = fill(el.dataset.biz); });
+    root.querySelectorAll("[data-biz-html]").forEach((el) => { el.innerHTML = fill(el.dataset.bizHtml); });
+  };
+  function setProfile(p) { profile = p; applyProfile(); return p; }
+  async function loadProfile() { return setProfile((await api("/api/state")).profile); }
+
+  // Any page with business templates fills them in as soon as it loads.
+  document.addEventListener("DOMContentLoaded", () => {
+    if (!profile && document.querySelector("[data-biz], [data-biz-html]")) loadProfile().catch(() => {});
+  });
+
+  return { api, events, esc, ago, secs, code, askCode, embedded, STEPS, fill, applyProfile, loadProfile, setProfile, get profile() { return profile; } };
 })();

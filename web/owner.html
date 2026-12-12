@@ -7,17 +7,17 @@
 </head>
 <body class="owner">
 <header class="top"><a class="brand" href="/" style="text-decoration:none">Jaw<span>ab</span><small>Missed-Answer Loop</small></a>
-  <nav><a href="/try" class="cta">Try it live</a><a href="/call">Customer call</a><a href="/owner" class="on">Owner app</a><a href="/dashboard">Answer Loop</a><a href="/site" target="_blank">Supplier website</a><a href="/demo">Demo video</a></nav>
+  <nav><a href="/try" class="cta">Try it live</a><a href="/call">Customer call</a><a href="/owner" class="on">Owner app</a><a href="/dashboard">Answer Loop</a><a href="/site" target="_blank" data-biz="{Kind} website">Business website</a><a href="/demo">Demo video</a></nav>
 </header>
 <main class="wrap" style="max-width:720px">
   <div class="ohead">
-    <span class="oavatar">RJ</span>
-    <div><b>Namaste, Ritu ji</b><small>Sharma Packaging · Owner</small></div>
+    <span class="oavatar" data-biz="{initials}"></span>
+    <div><b data-biz="Namaste, {owner_title}">Namaste</b><small data-biz="{name} · Owner"></small></div>
     <span class="ocalls" id="liveCalls"><i></i><span id="nLive">0</span></span>
     <span class="oonline"><i></i>Jawab is answering calls</span>
   </div>
   <p class="lead" style="margin:14px 0 0;font-size:15px">Customers asked these and Jawab didn’t guess. Answer in a few seconds: <b>tap the mic and speak</b> (Hindi or English), or type it. Check the draft and confirm. Jawab tells the customer and, if you leave it on, puts the answer on your website.</p>
-  <div class="sec">New orders <span class="count" id="nOrders">0</span><span class="muted" style="font-weight:400">· read back to the buyer, ready for your call</span></div>
+  <div class="sec"><span data-biz="New {order_noun}s">New orders</span> <span class="count" id="nOrders">0</span><span class="muted" style="font-weight:400" data-biz="· read back to the {caller_role}, ready for your call"></span></div>
   <section id="orders"></section>
   <div class="sec">Waiting for your answer <span class="count" id="nOpen">0</span></div>
   <section id="open"></section>
@@ -58,7 +58,7 @@ function render() {
   const orders = data.orders || [];
   n("nOrders", orders.length, true);
   document.getElementById("orders").innerHTML = orders.length ? orders.map(orderCard).join("")
-    : `<p class="muted none">No orders yet. When a buyer orders on a call, Jawab reads it back and it lands here.</p>`;
+    : `<p class="muted none">${esc(Jawab.fill("No {order_noun}s yet. When a {caller_role} books on a call, Jawab reads it back and it lands here."))}</p>`;
   document.querySelectorAll("details.convo[open] .lines").forEach((l) => { l.scrollTop = l.scrollHeight; });
   document.getElementById("facts").innerHTML = data.facts.length ? `<div class="list facts">${data.facts.map((f) => `<div class="item"><div class="item-body"><b>${esc(f.question)}</b><span>${esc(f.answer)}</span></div>${f.published ? `<span class="pill p-green">On website</span>` : ""}</div>`).join("")}</div>` : `<p class="muted none">Nothing yet.</p>`;
 }
@@ -76,17 +76,18 @@ function contextOf(g) {
 
 function orderCard(o) {
   const tel = (o.callback_number || "").replace(/[^0-9+]/g, "");
-  const meta = [o.delivery_city && `📍 ${o.delivery_city}`, o.needed_by && `🗓 by ${o.needed_by}`, o.buyer && `👤 ${o.buyer}`,
-                o.callback_number && `📞 ${o.callback_number}`].filter(Boolean);
+  const L = (Jawab.profile && Jawab.profile.order_labels) || {};
+  const meta = [o.place && `📍 ${L.place || "Place"}: ${o.place}`, o.when && `🗓 ${L.when || "When"}: ${o.when}`,
+                o.customer && `👤 ${o.customer}`, o.callback_number && `📞 ${o.callback_number}`].filter(Boolean);
   return `<div class="order ${freshIds.has(o.id) ? "fresh" : ""}">
-    <div class="what">${esc(o.quantity)} · ${esc(o.product)}</div>
-    <span class="pill p-green">New order · ${ago(o.created_at)}</span>
+    <div class="what">${o.quantity ? esc(o.quantity) + " · " : ""}${esc(o.item)}</div>
+    <span class="pill p-green">New ${esc(o.kind || "order")} · ${ago(o.created_at)}</span>
     ${o.details ? `<div class="det">${esc(o.details)}</div>` : ""}
     <div class="meta">${meta.map((m) => `<span>${esc(m)}</span>`).join("")}${tel ? `<a class="btn small ink" href="tel:${tel}" style="margin-left:auto">Call back</a>` : ""}</div>
   </div>`;
 }
 
-// "New order": a two-note chime, then the order read out (like a payment speaker, but for orders).
+// "New order" / "New appointment": a two-note chime, then it is read out (like a payment speaker, but for orders).
 function announce(o) {
   try {
     const ctx = new AudioContext(), t = ctx.currentTime;
@@ -95,7 +96,7 @@ function announce(o) {
       osc.frequency.value = f; g.gain.setValueAtTime(0.0001, t + d); g.gain.exponentialRampToValueAtTime(0.5, t + d + 0.01);
       g.gain.exponentialRampToValueAtTime(0.0001, t + d + 1.1); osc.connect(g).connect(ctx.destination); osc.start(t + d); osc.stop(t + d + 1.2);
     });
-    const u = new SpeechSynthesisUtterance(`New order. ${o.quantity} ${o.product}${o.delivery_city ? ", " + o.delivery_city : ""}.`);
+    const u = new SpeechSynthesisUtterance(`New ${o.kind || "order"}. ${o.quantity || ""} ${o.item}${o.place ? ", " + o.place : ""}${o.when ? ", " + o.when : ""}.`);
     u.lang = "en-IN"; u.rate = 0.95;
     setTimeout(() => speechSynthesis.speak(u), 900);
   } catch {}
@@ -123,7 +124,7 @@ function openCard(g) {
       <div class="recline"><div id="vz-${g.id}"></div><span class="rtime" id="rt-${g.id}">0:00</span></div>
       <button class="rec" data-rec="${g.id}" title="Tap to record, tap again to send" aria-label="Record a voice answer">${I.mic}${I.stop}</button>
     </div>
-    <p class="rstatus" id="rs-${g.id}">${d ? "Draft ready below. Record again to replace it." : "e.g. “Pehle order pe aadha advance, aadha dispatch se pehle. Teen order ke baad 30 din ka credit.”"}</p>
+    <p class="rstatus" id="rs-${g.id}">${d ? "Draft ready below. Record again to replace it." : `e.g. “${esc((Jawab.profile && Jawab.profile.owner_hint) || "")}”`}</p>
     ${d ? draftForm(g) : ""}
   </div>`;
 }
@@ -180,7 +181,7 @@ function doneCard(g) {
     <span class="tick ${ok ? "ok" : "wait"}">${ok ? I.check : ""}</span></div>`;
 }
 
-async function load() { data = await api("/api/state"); render(); }
+async function load() { data = await api("/api/state"); Jawab.setProfile(data.profile); render(); }
 
 document.addEventListener("click", async (e) => {
   const t = e.target.closest("button"); if (!t) return;

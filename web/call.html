@@ -7,14 +7,14 @@
 </head>
 <body class="call">
 <header class="top"><a class="brand" href="/" style="text-decoration:none">Jaw<span>ab</span><small>Missed-Answer Loop</small></a>
-  <nav><a href="/try" class="cta">Try it live</a><a href="/call" class="on">Customer call</a><a href="/owner">Owner app</a><a href="/dashboard">Answer Loop</a><a href="/site" target="_blank">Supplier website</a><a href="/demo">Demo video</a></nav>
+  <nav><a href="/try" class="cta">Try it live</a><a href="/call" class="on">Customer call</a><a href="/owner">Owner app</a><a href="/dashboard">Answer Loop</a><a href="/site" target="_blank" data-biz="{Kind} website">Business website</a><a href="/demo">Demo video</a></nav>
 </header>
 <main class="wrap">
   <div class="grid g2" style="align-items:center">
     <section class="explain">
       <p class="eyebrow">Customer call</p>
-      <h1>Call the supplier</h1>
-      <p class="lead">You are a buyer calling <b>Sharma Packaging, Indore</b>, a corrugated box supplier. Tap call and speak in Hindi, English or both, or tap a suggested question. Tip: use headphones so the agent doesn’t hear itself.</p>
+      <h1 data-biz="Call the {kind_short}">Call the business</h1>
+      <p class="lead"><span data-biz-html="You are a {caller_role} calling &lt;b&gt;{name}, {city}&lt;/b&gt;, a {kind}.">You are calling the business.</span> Tap call and speak in Hindi, English or both, or tap a suggested question. Tip: use headphones so the agent doesn’t hear itself.</p>
       <p><a class="btn ink" href="/try">Easier: guided demo with the owner app side by side</a></p>
       <div class="sheet-group">
         <h2>What to watch</h2>
@@ -32,21 +32,16 @@
         <div class="glow"></div>
         <div class="sbar"><span id="clock">9:41</span>
           <svg viewBox="0 0 54 12" aria-hidden="true"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y=".5" width="3" height="11.5" rx="1"/><rect x="28" y="1" width="22" height="10" rx="3" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="30" y="3" width="15" height="6" rx="1.5"/><rect x="51" y="4" width="2" height="4" rx="1"/></svg></div>
-        <div class="who"><span class="avatar">SP</span><div><b>Sharma Packaging</b><small>+91 731 400 1234 · Sanwer Road</small></div><span class="live-tag" id="liveTag"><i></i><span id="speaker">Live</span></span></div>
+        <div class="who"><span class="avatar" data-biz="{initials}"></span><div><b data-biz="{name}"></b><small data-biz="{phone} · {area}"></small></div><span class="live-tag" id="liveTag"><i></i><span id="speaker">Live</span></span></div>
         <div class="orb"><canvas id="orb"></canvas></div>
-        <div class="status" id="status">Tap call to talk to the supplier</div>
+        <div class="status" id="status" data-biz="Tap call to talk to the {kind_short}">Tap call</div>
         <div class="feed" id="feed"></div>
-        <div class="chips" id="chips">
-          <button class="chip" data-ask="Raipur tak delivery karte ho? Printed box ka minimum order kitna hai?">Raipur delivery? Minimum?</button>
-          <button class="chip" data-ask="Mujhe 5,000 printed 3-ply boxes chahiye, Raipur delivery, 20 December tak. Order likh lijiye.">Place an order</button>
-          <button class="chip unknown" data-ask="Pehla order hai. Kya 30 din ka credit milega?" title="The supplier hasn't told Jawab this yet">30 days' credit?</button>
-          <button class="chip unknown" data-ask="Kya aap Nagpur tak delivery karte ho?" title="The supplier hasn't told Jawab this yet">Nagpur delivery?</button>
-        </div>
+        <div class="chips" id="chips"></div>
         <div class="dock">
           <button class="glass end" id="endBtn" title="Hang up" aria-label="Hang up" disabled><svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
           <form class="typebox" id="typeForm"><input type="text" id="typeIn" placeholder="Type instead…" autocomplete="off">
             <button id="typeBtn" disabled title="Send" aria-label="Send"><svg class="i" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg></button></form>
-          <button class="callpill" id="callBtn"><svg viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg><span id="callLabel">Call the supplier</span></button>
+          <button class="callpill" id="callBtn"><svg viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg><span id="callLabel" data-biz="Call the {kind_short}">Call</span></button>
         </div>
         <div class="homebar"></div>
       </div>
@@ -62,14 +57,14 @@ let micTap = null, agentTap = null;
 const feed = $("feed"), phone = $("phone");
 
 // The orb: idle breathing, a pulse while connecting/ringing, and the live voice once on the call
-// (warm red for the supplier speaking, cooler white for you).
+// (warm red for the business speaking, cooler white for you).
 const orb = JawabVoice.orb($("orb"), { onLevel: (l) => phone.style.setProperty("--lv", l.toFixed(3)) });
 function voiceLevel() {
   const a = agentTap ? agentTap.level() : 0, m = micTap ? micTap.level() : 0;
   const who = a > 0.07 ? "agent" : m > 0.09 ? "caller" : "";
   if (phone.dataset.speaker !== who) {
     phone.dataset.speaker = who;
-    $("speaker").textContent = who === "agent" ? "Supplier speaking" : who === "caller" ? "You" : "Listening";
+    $("speaker").textContent = who === "agent" ? Jawab.fill("{Kind} speaking") : who === "caller" ? "You" : "Listening";
     if (who) orb.set({ tint: who });
   }
   return who === "agent" ? a : who === "caller" ? m : Math.max(a, m);
@@ -160,9 +155,9 @@ async function connect(mode, gapId) {
       const until = Date.now() + 12000;
       while (queuedSamples > 0 && Date.now() < until) await new Promise((r) => setTimeout(r, 150));
       await new Promise((r) => setTimeout(r, 400));
-      sys("Sharma Packaging ended the call");
+      sys(Jawab.fill("{name} ended the call"));
       hangup(true);
-      $("status").textContent = "The supplier ended the call";
+      $("status").textContent = Jawab.fill("The {kind_short} ended the call");
       return;
     }
     hangup(true);
@@ -183,13 +178,13 @@ let ringTimer;
 function ring(gapId) {
   pendingCallback = gapId;
   setState("ringing");
-  $("status").textContent = "Incoming call from Sharma Packaging";
+  $("status").textContent = Jawab.fill("Incoming call from {name}");
   $("callLabel").textContent = "Answer";
   const ctx = new AudioContext();
   const beep = () => { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = 880; g.gain.value = .06; o.connect(g).connect(ctx.destination); o.start(); o.stop(ctx.currentTime + .35); };
   beep(); ringTimer = setInterval(beep, 1400);
 }
-function stopRing() { clearInterval(ringTimer); $("callLabel").textContent = "Call the supplier"; }
+function stopRing() { clearInterval(ringTimer); $("callLabel").textContent = Jawab.fill("Call the {kind_short}"); }
 
 $("callBtn").onclick = () => {
   if (pendingCallback) { const g = pendingCallback; pendingCallback = null; stopRing(); connect("callback", g); }
@@ -208,7 +203,13 @@ document.getElementById("chips").addEventListener("click", (e) => {
 });
 $("typeForm").onsubmit = (e) => { e.preventDefault(); const t = $("typeIn").value.trim(); if (!t || !ws) return; sendText(t); $("typeIn").value = ""; };
 
+// Suggested questions come from the business profile: known ones, an order, and ✦ ones it can't answer yet.
+Jawab.loadProfile().then((p) => {
+  $("chips").innerHTML = (p.chips || []).map((c) => `<button class="chip${c.unknown ? " unknown" : ""}" data-ask="${Jawab.esc(c.ask)}"${c.unknown ? ` title="${Jawab.esc(p.name)} hasn't told Jawab this yet"` : ""}>${Jawab.esc(c.label)}</button>`).join("");
+}).catch(() => {});
+
 Jawab.events((m) => {
+  if (m.type === "reset" && !ws) location.reload();  // e.g. the demo switched to another business
   if (m.type === "callback_ready" && m.call_id && m.call_id === lastCallId && !ws) ring(m.gap_id);
 });
 </script>

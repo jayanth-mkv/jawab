@@ -26,7 +26,7 @@ from google.adk.sessions import InMemorySessionService
 from google.genai import types
 from pydantic import BaseModel
 
-from app import config, events
+from app import business, config, events
 from app.agent import PromiseWatch, format_facts, root_agent
 from app.business import PROFILE, seed
 from app.intelligence import extract_fact, probe_ai_answer
@@ -59,8 +59,7 @@ app.mount("/static", RevalidatedStaticFiles(directory=WEB / "static"), name="sta
 
 @app.on_event("startup")
 async def _startup() -> None:
-    if not await store.list_facts():
-        await seed()
+    await business.load()  # the active business's profile, from the store (seeded the first time)
 
 
 def check_code(code: str | None) -> None:
@@ -109,7 +108,7 @@ async def site() -> HTMLResponse:
     """The business's public page. Published facts become visible FAQ + FAQPage JSON-LD."""
     facts = [f for f in await store.list_facts() if f["status"] == "confirmed" and f.get("published")]
     business_ld = {
-        "@context": "https://schema.org", "@type": "LocalBusiness", "name": PROFILE["name"],
+        "@context": "https://schema.org", "@type": PROFILE.get("schema_type", "LocalBusiness"), "name": PROFILE["name"],
         "address": PROFILE["address"], "telephone": PROFILE["phone"], "openingHours": PROFILE["hours"],
         "url": f"{config.PUBLIC_BASE_URL}/site",
     }
@@ -123,6 +122,8 @@ async def site() -> HTMLResponse:
         )
     page = (WEB / "site.html").read_text(encoding="utf-8")
     page = (page.replace("{{NAME}}", html.escape(PROFILE["name"]))
+                .replace("{{EMOJI}}", PROFILE.get("emoji", ""))
+                .replace("{{PLACE}}", html.escape(f'{PROFILE["area"]}, {PROFILE["city"]}'))
                 .replace("{{ABOUT}}", html.escape(PROFILE["about"]))
                 .replace("{{ADDRESS}}", html.escape(PROFILE["address"]))
                 .replace("{{HOURS}}", html.escape(PROFILE["hours"]))
@@ -185,6 +186,24 @@ async def reset(request: Request) -> dict:
     await seed()
     events.publish("reset")
     return {"ok": True}
+
+
+@app.get("/api/businesses")
+async def businesses(request: Request) -> dict:
+    check_code(code_of(request))
+    return {"active": PROFILE["id"], "businesses": business.business_list()}
+
+
+@app.post("/api/business/{business_id}")
+async def use_business(business_id: str, request: Request) -> dict:
+    """Switch the demo line to another business (its own profile, facts, questions and orders)."""
+    check_code(code_of(request))
+    try:
+        profile = await business.switch(business_id)
+    except KeyError:
+        raise HTTPException(404, "unknown business") from None
+    events.publish("reset")
+    return {"ok": True, "profile": profile}
 
 
 # ---------------------------------------------------------------- owner loop
@@ -657,7 +676,7 @@ async def run_call(line: BrowserLine | PlivoLine, ws: WebSocket, call_id: str, m
             f = item["fact"]
             promises.owner_answer()
             lrq.send_content(types.Content(role="user", parts=[types.Part(
-                text=f"[OWNER_ANSWER] Question: {f['question']} Answer from Ritu ji: {f['answer']} "
+                text=f"[OWNER_ANSWER] Question: {f['question']} Answer from {PROFILE['owner_title']}: {f['answer']} "
                      "Tell the caller now, in the language you are using with them.")]))
             await line.send({"type": "owner_answer", "fact": f})
 
