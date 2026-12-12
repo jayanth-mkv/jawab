@@ -72,7 +72,24 @@ const Jawab = (() => {
   // Any page with business templates fills them in as soon as it loads.
   document.addEventListener("DOMContentLoaded", () => {
     if (!profile && document.querySelector("[data-biz], [data-biz-html]")) loadProfile().catch(() => {});
+    bizSelect().catch(() => {});
   });
+
+  // A business dropdown in the header of every page: one portal, any business (switches the demo line).
+  async function bizSelect() {
+    const top = document.querySelector("header.top");
+    if (!top || embedded) return;
+    const { active, businesses } = await api("/api/businesses");
+    const sel = document.createElement("select");
+    sel.className = "bizsel"; sel.title = "Which business Jawab answers for"; sel.setAttribute("aria-label", "Business");
+    sel.innerHTML = businesses.map((b) => `<option value="${b.id}"${b.id === active ? " selected" : ""}>${b.emoji} ${esc(b.name)}</option>`).join("");
+    sel.onchange = async () => {
+      sel.disabled = true;
+      await api(`/api/business/${sel.value}`, { method: "POST" });
+      location.reload();
+    };
+    top.querySelector(".brand").after(sel);
+  }
 
   return { api, events, esc, ago, secs, code, askCode, embedded, STEPS, fill, applyProfile, loadProfile, setProfile, get profile() { return profile; } };
 })();

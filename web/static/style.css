@@ -456,3 +456,8 @@ html.embed .sec:first-of-type { margin-top: 22px; }
   padding: 8px 10px; background: transparent; color: var(--mute); font: 600 13px/1 inherit; font-family: inherit; cursor: pointer; text-transform: capitalize; }
 .bizpick button.on { background: #fff; color: var(--ink); box-shadow: 0 1px 4px rgba(11,12,16,.12); }
 .bizpick button:disabled { opacity: .6; cursor: wait; }
+.top .bizsel { margin: 0 auto 0 18px; padding: 7px 30px 7px 12px; border: 1px solid var(--line); border-radius: 999px; background: #fff;
+  font: 600 13px/1.2 inherit; font-family: inherit; color: var(--ink); cursor: pointer; appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: calc(100% - 16px) 52%, calc(100% - 11px) 52%; background-size: 5px 5px; background-repeat: no-repeat; }
+.top .bizsel:disabled { opacity: .6; cursor: wait; }
