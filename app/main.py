@@ -112,12 +112,11 @@ def pretty_number(number: str) -> str:
 
 
 def dial_form(number: str) -> str:
-    """How an Indian phone dials the number: 0 + area code + number, no "+91". Some phones add their own
-    prefix to a "+" number when it comes from a QR code; the national form avoids that."""
+    """The number for a tel: link, in full international form: +91 then the number."""
     digits = re.sub(r"\D", "", number)
-    if len(digits) == 12 and digits.startswith("91"):
-        return "0" + digits[2:]
-    return re.sub(r"[^\d+]", "", number)
+    if len(digits) == 10:
+        digits = "91" + digits
+    return "+" + digits
 
 
 def qr_svg(data: str) -> Response:
@@ -308,6 +307,9 @@ async def owner_text(gap_id: str, body: TextAnswer, request: Request) -> dict:
     if not text:
         raise HTTPException(400, "answer is empty")
     fact, seconds = await extract_fact(None, "", gap["question"], gap.get("caller_words", ""), text=text)
+    fact.transcript = text  # what the owner typed, word for word (the model sometimes echoes its prompt)
+    if not fact.answer_en.strip():
+        fact.answer_en, fact.answers_question = text, False
     gap = await store.get_gap(gap_id) or gap  # re-read: the caller context may have landed meanwhile
     gap["draft"] = {**fact.model_dump(), "extract_seconds": round(seconds, 2), "typed": True}
     await store.put_gap(gap)
@@ -630,35 +632,56 @@ async def plivo_call(ws: WebSocket) -> None:
 
 
 class Silence:
-    """How long the line has been quiet (no caller speech, no agent audio), and what to tell the agent."""
+    """How long the line has been quiet (no caller speech, no agent audio), and what to tell the agent.
 
-    ASK, END = 15, 12            # seconds: "are you still there?", then goodbye
-    HOLD_ASK, HOLD_END = 30, 60  # while the caller holds for the owner's answer
+    Normal call: ask once if they are there, then say goodbye. Caller holding for the owner's answer: say
+    you will call back with it and ask if they need anything else, check up to three times in all, then
+    say you heard nothing, promise the callback and hang up."""
+
+    ASK, END = 15, 12                            # seconds
+    HOLD_FIRST, HOLD_GAP, HOLD_ASKS = 20, 12, 3  # while the caller holds for the owner's answer
     GOODBYE = "[SILENCE] Still no answer."
 
     def __init__(self) -> None:
-        self.last, self.asked, self.waiting = time.monotonic(), False, False
+        self.last, self.asks, self.waiting = time.monotonic(), 0, False
+
+    @property
+    def asked(self) -> bool:
+        return self.asks > 0
 
     def heard(self) -> None:
-        self.last, self.asked = time.monotonic(), False
+        self.last, self.asks = time.monotonic(), 0
 
     def spoke(self) -> None:
         self.last = time.monotonic()
 
+    def _ask(self, msg: str) -> str:
+        self.asks, self.last = self.asks + 1, time.monotonic()
+        return msg
+
+    def _goodbye(self, msg: str) -> str:
+        self.last = time.monotonic() + 3600  # once
+        return self.GOODBYE + " " + msg
+
     def check(self) -> str:
         """'' (nothing to do) or a [SILENCE] message for the agent; the GOODBYE one ends the call."""
         quiet = time.monotonic() - self.last
-        ask, end = (self.HOLD_ASK, self.HOLD_END) if self.waiting else (self.ASK, self.END)
-        if not self.asked and quiet >= ask:
-            self.asked, self.last = True, time.monotonic()
-            return ("[SILENCE] The caller is holding for the owner's answer. Briefly tell them you are still checking."
-                    if self.waiting else
-                    "[SILENCE] The caller has said nothing for a while. Ask once, very briefly, if they are still there.")
-        if self.asked and quiet >= end:
-            self.last = time.monotonic() + 3600  # once
-            return (self.GOODBYE + " In one short sentence say you will call them back"
-                    + (" with the owner's answer" if self.waiting else "")
-                    + ", say goodbye in their language, then call end_call.")
+        if self.waiting:
+            if self.asks == 0 and quiet >= self.HOLD_FIRST:
+                return self._ask("[SILENCE] The caller is holding for the owner's answer and has gone quiet. In one or "
+                                 "two short sentences say you are still checking with the owner and will call them back "
+                                 "as soon as you have the answer, and ask if they need anything else meanwhile.")
+            if 0 < self.asks < self.HOLD_ASKS and quiet >= self.HOLD_GAP:
+                return self._ask("[SILENCE] Still no reply from the caller. Ask once, very briefly, if they are still there.")
+            if self.asks >= self.HOLD_ASKS and quiet >= self.HOLD_GAP:
+                return self._goodbye("In one short sentence say you did not hear anything, that you will call them back "
+                                     "with the owner's answer, say goodbye in their language, then call end_call.")
+            return ""
+        if self.asks == 0 and quiet >= self.ASK:
+            return self._ask("[SILENCE] The caller has said nothing for a while. Ask once, very briefly, if they are still there.")
+        if self.asks and quiet >= self.END:
+            return self._goodbye("In one short sentence say you will call them back, say goodbye in their language, "
+                                 "then call end_call.")
         return ""
 
 

@@ -90,7 +90,12 @@ function orderCard(o) {
 
 // "Naya order aaya hai!": the same chime and voice as the Jawab Box (see /box).
 // On /stage the Box pane speaks, so the owner pane stays quiet (?quiet=1).
-const announce = (o) => { if (new URLSearchParams(location.search).get("quiet") !== "1") JawabBox.announce(o); };
+const announced = new Set();
+const announce = (o) => {
+  if (announced.has(o.id) || Date.now() / 1000 - (o.created_at || 0) > 120) return;  // once, and only new ones
+  announced.add(o.id);
+  if (new URLSearchParams(location.search).get("quiet") !== "1") JawabBox.announce(o);
+};
 document.addEventListener("click", () => JawabBox.unlock(), { once: true, capture: true });
 
 function showLive() {
@@ -106,10 +111,10 @@ function openCard(g) {
     <p class="q">${esc(g.question)}</p>
     <p class="cw">“${esc(g.caller_words)}”</p>
     ${contextOf(g)}
-    ${g.suggestion && !(d && d.suggested) ? suggestionBox(g) : ""}
+    ${g.suggestion && !(d && d.suggested) ? suggestionBox(g) : !g.suggestion && !g.enriched && !d ? `<p class="sugg-wait"><i class="blink"></i>Finding a suggested answer from your facts…</p>` : ""}
     <div class="answerbar" id="ab-${g.id}">
       <form class="typeans" data-type="${g.id}">
-        <input type="text" name="t" placeholder="Type an answer or tap the mic" autocomplete="off">
+        <input type="text" name="t" id="t-${g.id}" placeholder="Type an answer or tap the mic" autocomplete="off">
         <button class="send" title="Use text" aria-label="Use text">${I.send}</button>
       </form>
       <div class="recline"><div id="vz-${g.id}"></div><span class="rtime" id="rt-${g.id}">0:00</span></div>
@@ -149,7 +154,7 @@ function draftForm(g) {
     ${d.details_missing ? `<p class="muted" style="margin:10px 2px 0">Customers may also ask: ${esc(d.details_missing)}</p>` : ""}
     <label class="toggle"><span><b>Also put this on my website</b><small>Published as an FAQ, then checked live</small></span>
       <input type="checkbox" id="pub-${g.id}" checked><i></i></label>
-    <button class="btn ink big wide" data-confirm="${g.id}">${I.check} Confirm — tell the customer</button>
+    <button class="btn ink big wide" data-confirm="${g.id}">${I.check} Confirm and tell the customer</button>
   </div>`;
 }
 
@@ -172,7 +177,37 @@ function doneCard(g) {
     <span class="tick ${ok ? "ok" : "wait"}">${ok ? I.check : ""}</span></div>`;
 }
 
-async function load() { data = await api("/api/state"); Jawab.setProfile(data.profile); render(); }
+// Re-render without losing what the owner is typing: fields they changed keep their text and the cursor.
+const dirty = new Set();
+document.addEventListener("input", (e) => { if (e.target.id && e.target.closest("#open")) dirty.add(e.target.id); });
+const forget = (gapId) => [...dirty].forEach((k) => k.endsWith(gapId) && k !== `t-${gapId}` && dirty.delete(k));
+function show() {
+  const keep = {}, act = document.activeElement, focusId = act && act.closest && act.closest("#open") ? act.id : "";
+  const sel = focusId && "selectionStart" in act ? [act.selectionStart, act.selectionEnd] : null;
+  dirty.forEach((k) => { const el = document.getElementById(k); if (el) keep[k] = el.value; });
+  render();
+  Object.entries(keep).forEach(([k, v]) => { const el = document.getElementById(k); if (el) el.value = v; });
+  const f = focusId && document.getElementById(focusId);
+  if (f) { f.focus(); if (sel) try { f.setSelectionRange(sel[0], sel[1]); } catch {} }
+}
+const sig = (d) => JSON.stringify([d.gaps.map((g) => [g.id, g.status, !!g.suggestion, !!g.enriched, g.draft && g.draft.answer_en, g.callback_dial && g.callback_dial.status, (g.transcript || []).length]),
+                                   d.orders.map((o) => o.id), d.facts.map((f) => [f.id, f.published])]);
+let lastSig = "";
+async function load() {
+  data = await api("/api/state"); Jawab.setProfile(data.profile);
+  if (recording) { stale = true; return; }  // don't tear down the voice-note bar mid-recording
+  lastSig = sig(data); show();
+}
+// Backup for the live stream (a dropped connection, a sleeping tab): check every 3 seconds.
+setInterval(async () => {
+  if (recording || document.hidden || !lastSig) return;
+  try {
+    const d = await api("/api/state");
+    d.gaps.filter((g) => g.status === "open" && !data.gaps.find((x) => x.id === g.id)).forEach((g) => freshIds.add(g.id));
+    d.orders.filter((o) => !(data.orders || []).find((x) => x.id === o.id)).forEach((o) => { freshIds.add(o.id); announce(o); });
+    if (sig(d) !== lastSig) { data = d; lastSig = sig(d); show(); }
+  } catch {}
+}, 3000);
 
 document.addEventListener("click", async (e) => {
   const t = e.target.closest("button"); if (!t) return;
@@ -180,9 +215,11 @@ document.addEventListener("click", async (e) => {
   if (t.dataset.suggSend || t.dataset.suggEdit) {
     const id = t.dataset.suggSend || t.dataset.suggEdit, send = !!t.dataset.suggSend;
     t.disabled = true; t.textContent = send ? "Sending…" : "Opening…";
+    forget(id);
     try { await api(`/api/gaps/${id}/suggestion`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ send }) }); }
     catch (err) { alert(err.message); }
-    load();
+    await load();
+    if (!send) { const en = document.getElementById(`en-${id}`); if (en) { en.focus(); en.scrollIntoView({ block: "center", behavior: "smooth" }); } }
   }
   if (t.dataset.confirm) {
     const id = t.dataset.confirm; t.disabled = true; t.textContent = "Confirming…";
@@ -212,6 +249,7 @@ document.addEventListener("submit", async (e) => {
   f.querySelector("button").disabled = true;
   try { await api(`/api/gaps/${id}/text`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) }); }
   catch (err) { status.textContent = "Could not read that: " + err.message; f.querySelector("button").disabled = false; return; }
+  forget(id); dirty.delete(`t-${id}`); f.t.value = "";
   load();
 });
 
@@ -239,6 +277,7 @@ async function toggleRecord(btn, gapId) {
     const fd = new FormData(); fd.append("audio", blob, "note.webm");
     try { await api(`/api/gaps/${gapId}/voice`, { method: "POST", body: fd }); }
     catch (err) { bar.classList.remove("busy"); viz.destroy(); status.textContent = "Could not read that: " + err.message; return; }
+    forget(gapId); stale = false;
     load();
   };
   rec.start(); recording = { rec }; btn.classList.add("on"); bar.classList.add("on"); status.textContent = "Listening… tap the button again to send";
@@ -259,12 +298,11 @@ Jawab.events((m) => {
     try { new AudioContext().resume(); navigator.vibrate && navigator.vibrate(200); } catch {}
   }
   if (m.type === "reset") { liveCalls.clear(); showLive(); }
-  if (["gap", "fact", "reset", "order"].includes(m.type)) { if (recording || editing()) stale = true; else load(); }
+  if (["gap", "fact", "reset", "order"].includes(m.type)) load();
 });
-// Don't re-render (and wipe) a field the owner is typing in; catch up when they leave it.
+// After a voice note, catch up on anything that arrived while recording.
 let stale = false;
-const editing = () => document.activeElement && document.activeElement.matches("#open input, #open textarea");
-document.addEventListener("focusout", () => setTimeout(() => { if (stale && !editing() && !recording) { stale = false; load(); } }, 200));
+setInterval(() => { if (stale && !recording) { stale = false; load(); } }, 1000);
 load();
 </script>
 </body>

@@ -373,10 +373,28 @@ def test_silence_asks_then_says_goodbye_but_waits_longer_on_hold(monkeypatch):
     assert q.check().startswith(m.Silence.GOODBYE)
     hold = m.Silence()
     hold.waiting = True
-    clock[0] += 20
+    clock[0] += 19
     assert hold.check() == ""  # holding for the owner: not yet
-    clock[0] += 15
-    assert "still checking" in hold.check()
+    clock[0] += 2
+    first = hold.check()
+    assert "call them back" in first and "anything else" in first
+    for _ in range(2):  # two more checks
+        clock[0] += 11
+        assert hold.check() == ""
+        clock[0] += 2
+        assert "still there" in hold.check()
+    clock[0] += 13
+    bye = hold.check()
+    assert bye.startswith(m.Silence.GOODBYE) and "did not hear anything" in bye and "end_call" in bye
+    clock[0] += 100
+    assert hold.check() == ""  # only once
+    hold2 = m.Silence()
+    hold2.waiting = True
+    clock[0] += 21
+    hold2.check()
+    hold2.heard()  # the caller spoke: start over
+    clock[0] += 13
+    assert hold2.check() == ""
 
 
 @pytest.mark.anyio
@@ -485,7 +503,7 @@ def test_pitch_page_fills_number_and_code_from_settings(client, monkeypatch):
     assert "{{" not in page and "+91 98 0000 0001" in page and "/stage?code=test-code" in page
     assert client.get("/pitch/qr-call.svg").headers["content-type"].startswith("image/svg")
     from app.main import dial_form
-    assert dial_form("+919800000001") == "09800000001" and dial_form("+14155550100") == "+14155550100"
+    assert dial_form("+91 98000 00001") == "+919800000001" and dial_form("9800000001") == "+919800000001"
     assert client.get("/pitch/qr-try.svg").status_code == 200
     assert client.get("/static/pitch/story/story_dentist.jpg").status_code == 200
     monkeypatch.setattr(config, "PLIVO_NUMBER", "")

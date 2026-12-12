@@ -463,3 +463,6 @@ html.embed .sec:first-of-type { margin-top: 22px; }
 .top .bizsel:disabled { opacity: .6; cursor: wait; }
 .sugg.general { background: var(--amber-t); border-color: rgba(194,97,0,.2); }
 .sugg.general .sugg-src { color: var(--amber); }
+
+.sugg-wait { margin: 12px 0 0; font-size: 13.5px; color: var(--mute); display: flex; align-items: center; gap: 8px; }
+.sugg-wait .blink { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; }

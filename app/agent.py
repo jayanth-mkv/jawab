@@ -301,6 +301,7 @@ async def enrich_gap(gap_id: str) -> None:
                 "faq_question": sug.faq_question.strip() or gap["question"], "missing": sug.missing.strip(),
                 "fact_ids": [f["id"] for f in used], "based_on": [f["question"] for f in used],
             }
+    gap["enriched"] = True  # the owner app stops showing "finding a suggestion"
     await store.put_gap(gap)
     events.publish("gap", gap=gap)
 
