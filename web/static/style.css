@@ -439,3 +439,13 @@ html.embed .sec:first-of-type { margin-top: 22px; }
 .order .meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
 .order .meta span { font-size: 12.5px; padding: 4px 10px; border-radius: 999px; background: var(--soft); color: var(--ink); }
 .order .det { grid-column: 1 / -1; font-size: 14px; color: var(--mute); }
+
+/* Owner app: an answer suggested from the owner's own confirmed facts */
+.sugg { margin: 0 0 14px; padding: 16px 18px; border-radius: 18px; background: var(--green-t); border: 1px solid rgba(24,128,56,.18); }
+.sugg-head { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.sugg-head .pill.p-green { background: #fff; }
+.sugg-text { margin: 0; font-size: 16px; line-height: 1.45; color: var(--ink); font-weight: 500; }
+.sugg-hi { margin: 6px 0 0; font-size: 14.5px; color: var(--mute); }
+.sugg-src { margin: 8px 0 0; font-size: 12.5px; color: var(--green); }
+.sugg-miss { margin: 6px 0 0; font-size: 13px; color: var(--amber); }
+.sugg-act { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }

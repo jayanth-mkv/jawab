@@ -104,7 +104,11 @@ async def test_callback_speaks_the_language_the_caller_chose(client):
 
     async def fake_context(*_):
         return CallerContext(caller_language="English", context="Birthday party tonight.")
-    agent.caller_context = fake_context  # the enrichment's text-model call, offline
+    agent.caller_context = fake_context  # the enrichment's text-model calls, offline
+
+    async def no_suggestion(*_):
+        raise RuntimeError("offline")
+    agent.suggest_answer = no_suggestion
     ctx = SimpleNamespace(state={"call_id": "call-en"})
     res = await report_unanswered_question("Do you sell pasta?", "Do you have pasta?", True, ctx)
     await agent.enrich_gap(res["gap_id"])
@@ -295,3 +299,28 @@ async def test_phone_caller_who_hung_up_is_dialled_back(client, monkeypatch):
     # Plivo then asks for the call's XML: the customer is "To", and the stream runs in callback mode.
     r = client.post(f"/plivo/answer?mode=callback&gap={gap['id']}", data={"From": "918031278789", "To": "919826012345"})
     assert "from=919826012345" in r.text and "mode=callback" in r.text
+
+
+@pytest.mark.anyio
+async def test_owner_sends_a_suggested_answer_in_one_tap(client):
+    facts = await store.list_facts()
+    price = next(f for f in facts if "3-ply" in f["question"])
+    gap = make_gap(question="What is your price list?", suggestion={
+        "coverage": "partial", "answer_en": "A 3-ply box is about 18 to 22 rupees.", "answer_hi": "",
+        "faq_question": "What is your price list?", "missing": "laminated boxes",
+        "fact_ids": [price["id"]], "based_on": [price["question"]]})
+    gap["call_id"] = "call-gone"  # the caller has hung up
+    await store.put_gap(gap)
+    r = client.post(f"/api/gaps/{gap['id']}/suggestion", json={"send": True})
+    assert r.status_code == 200 and r.json()["fact"]["answer"] == "A 3-ply box is about 18 to 22 rupees."
+    assert r.json()["fact"]["source"] == "owner (approved suggestion)"
+    assert (await store.get_gap(gap["id"]))["status"] == "answered"
+
+
+def test_suggestion_is_refused_once_its_facts_are_gone(client):
+    import asyncio
+
+    gap = make_gap(suggestion={"coverage": "full", "answer_en": "x", "faq_question": "q",
+                               "fact_ids": ["deleted-fact"], "based_on": ["?"]})
+    asyncio.run(store.put_gap(gap))
+    assert client.post(f"/api/gaps/{gap['id']}/suggestion", json={"send": True}).status_code == 409

@@ -114,6 +114,7 @@ function openCard(g) {
     <p class="q">${esc(g.question)}</p>
     <p class="cw">“${esc(g.caller_words)}”</p>
     ${contextOf(g)}
+    ${!d && g.suggestion ? suggestionBox(g) : ""}
     <div class="answerbar" id="ab-${g.id}">
       <form class="typeans" data-type="${g.id}">
         <input type="text" name="t" placeholder="Type an answer or tap the mic" autocomplete="off">
@@ -124,6 +125,22 @@ function openCard(g) {
     </div>
     <p class="rstatus" id="rs-${g.id}">${d ? "Draft ready below. Record again to replace it." : "e.g. “Pehle order pe aadha advance, aadha dispatch se pehle. Teen order ke baad 30 din ka credit.”"}</p>
     ${d ? draftForm(g) : ""}
+  </div>`;
+}
+
+// An answer Jawab built only from facts the owner already confirmed: one tap sends it.
+function suggestionBox(g) {
+  const s = g.suggestion, partial = s.coverage === "partial";
+  return `<div class="sugg">
+    <div class="sugg-head"><span class="pill p-green">✦ Suggested from your facts</span>${partial ? '<span class="pill p-amber">Partial answer</span>' : ""}</div>
+    <p class="sugg-text">${esc(s.answer_en)}</p>
+    ${s.answer_hi ? `<p class="sugg-hi" lang="hi">${esc(s.answer_hi)}</p>` : ""}
+    <p class="sugg-src">Based on: ${s.based_on.map(esc).join(" · ")}</p>
+    ${partial && s.missing ? `<p class="sugg-miss">Not in your facts: ${esc(s.missing)}. Add it below, or send this part now.</p>` : ""}
+    <div class="sugg-act">
+      <button class="btn ink" data-sugg-send="${g.id}">${I.check} Send this answer</button>
+      <button class="btn ghost" data-sugg-edit="${g.id}">Edit first</button>
+    </div>
   </div>`;
 }
 
@@ -168,6 +185,13 @@ async function load() { data = await api("/api/state"); render(); }
 document.addEventListener("click", async (e) => {
   const t = e.target.closest("button"); if (!t) return;
   if (t.dataset.rec) toggleRecord(t, t.dataset.rec);
+  if (t.dataset.suggSend || t.dataset.suggEdit) {
+    const id = t.dataset.suggSend || t.dataset.suggEdit, send = !!t.dataset.suggSend;
+    t.disabled = true; t.textContent = send ? "Sending…" : "Opening…";
+    try { await api(`/api/gaps/${id}/suggestion`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ send }) }); }
+    catch (err) { alert(err.message); }
+    load();
+  }
   if (t.dataset.confirm) {
     const id = t.dataset.confirm; t.disabled = true; t.textContent = "Confirming…";
     const val = (p) => document.getElementById(`${p}-${id}`).value;

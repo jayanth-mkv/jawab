@@ -99,6 +99,45 @@ async def caller_context(question: str, caller_words: str, transcript: list[dict
     return resp.parsed if isinstance(resp.parsed, CallerContext) else CallerContext(**json.loads(resp.text))
 
 
+class Suggestion(BaseModel):
+    coverage: str = Field(description='"full" if the confirmed facts fully answer the question, "partial" if they '
+                                      'answer part of it, "none" if they do not help at all.')
+    answer_en: str = Field(description="A one or two sentence customer-facing answer in English, using ONLY the "
+                                       "numbered facts. Empty if coverage is none.")
+    answer_hi: str = Field(description="The same answer in natural Hindi (Devanagari). Empty if coverage is none.")
+    faq_question: str = Field(description="The customer's question as a clean FAQ question in English.")
+    used: list[int] = Field(description="The numbers of the facts the answer uses.")
+    missing: str = Field(description="What the facts do not cover that the customer asked for, in a few words; "
+                                     "empty if coverage is full.")
+
+
+SUGGEST_PROMPT = """A customer of {name} ({city}) asked a question the phone assistant passed to the owner:
+"{question}"  (customer's words: "{caller_words}")
+{context}
+These are the ONLY facts the owner has confirmed:
+{facts}
+
+Draft an answer the owner could send with one tap. Use ONLY the numbered facts: never add a price, date,
+place, term or promise that is not written there. If the facts cover only part of the question, answer that
+part and name the rest in "missing". If they don't help, coverage is "none"."""
+
+
+async def suggest_answer(question: str, caller_words: str, context: str, facts: list[dict]) -> Suggestion:
+    """A suggested owner answer, built only from confirmed facts (the owner still approves it)."""
+    numbered = "\n".join(f"{i}. Q: {f['question']} A: {f['answer']}" for i, f in enumerate(facts, 1)) or "(none)"
+    resp = await client().aio.models.generate_content(
+        model=config.TEXT_MODEL,
+        contents=SUGGEST_PROMPT.format(**PROFILE, question=question, caller_words=caller_words, facts=numbered,
+                                       context=f"What they're planning: {context}\n" if context else ""),
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_schema=Suggestion,
+            temperature=0,
+        ),
+    )
+    return resp.parsed if isinstance(resp.parsed, Suggestion) else Suggestion(**json.loads(resp.text))
+
+
 class ProbeResult(BaseModel):
     answered: bool
     answer: str

@@ -18,7 +18,7 @@ from google.genai import types
 
 from app import config, events
 from app.business import PROFILE
-from app.intelligence import caller_context
+from app.intelligence import caller_context, suggest_answer
 from app.store import new_id, now, store
 
 log = logging.getLogger("jawab")
@@ -226,16 +226,29 @@ async def enrich_gap(gap_id: str) -> None:
     gap = await store.get_gap(gap_id)
     if not gap:
         return
-    try:
-        found = await caller_context(gap["question"], gap.get("caller_words", ""), gap.get("transcript") or [])
-    except Exception as exc:  # noqa: BLE001 -- optional detail, never break the loop
-        log.warning("gap %s: no caller context: %r", gap_id, exc)
-        return
+    facts = await store.list_facts()
+    found, sug = await asyncio.gather(
+        caller_context(gap["question"], gap.get("caller_words", ""), gap.get("transcript") or []),
+        suggest_answer(gap["question"], gap.get("caller_words", ""), "", facts),
+        return_exceptions=True)
     gap = await store.get_gap(gap_id)  # re-read: the owner may have acted meanwhile
     if not gap:
         return
-    gap["caller_language"] = found.caller_language.strip()[:40]
-    gap["context"] = found.context.strip()[:300]
+    if isinstance(found, BaseException):  # optional detail, never break the loop
+        log.warning("gap %s: no caller context: %r", gap_id, found)
+    else:
+        gap["caller_language"] = found.caller_language.strip()[:40]
+        gap["context"] = found.context.strip()[:300]
+    if isinstance(sug, BaseException):
+        log.warning("gap %s: no suggestion: %r", gap_id, sug)
+    elif sug.coverage in ("full", "partial") and sug.answer_en.strip():
+        used = [facts[i - 1] for i in sug.used if 0 < i <= len(facts)]
+        if used:  # an answer that cites no confirmed fact is not offered
+            gap["suggestion"] = {
+                "coverage": sug.coverage, "answer_en": sug.answer_en.strip(), "answer_hi": sug.answer_hi.strip(),
+                "faq_question": sug.faq_question.strip() or gap["question"], "missing": sug.missing.strip(),
+                "fact_ids": [f["id"] for f in used], "based_on": [f["question"] for f in used],
+            }
     await store.put_gap(gap)
     events.publish("gap", gap=gap)
 

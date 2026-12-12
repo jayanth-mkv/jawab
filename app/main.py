@@ -230,10 +230,43 @@ async def owner_text(gap_id: str, body: TextAnswer, request: Request) -> dict:
     return gap["draft"]
 
 
+class SuggestionBody(BaseModel):
+    send: bool = True  # True: confirm it now (one tap). False: put it in the draft to edit first.
+
+
+@app.post("/api/gaps/{gap_id}/suggestion")
+async def owner_use_suggestion(gap_id: str, body: SuggestionBody, request: Request) -> dict:
+    """The owner approves the answer Jawab suggested from their own confirmed facts.
+
+    The text comes from the stored suggestion, never from the client, and only while every fact it
+    was built from is still confirmed."""
+    check_code(code_of(request))
+    gap = await store.get_gap(gap_id)
+    if not gap:
+        raise HTTPException(404, "gap not found")
+    sug = gap.get("suggestion")
+    if not sug:
+        raise HTTPException(409, "no suggestion for this question")
+    for fid in sug.get("fact_ids", []):
+        if await store.get_fact(fid) is None:
+            raise HTTPException(409, "a fact behind this suggestion has changed; answer it yourself")
+    if body.send:
+        return await owner_confirm(gap_id, ConfirmBody(faq_question=sug["faq_question"], answer_en=sug["answer_en"],
+                                                       answer_hi=sug.get("answer_hi", ""), suggested=True), request)
+    gap["draft"] = {"transcript": "Suggested from your confirmed facts", "answers_question": sug["coverage"] == "full",
+                    "answer_en": sug["answer_en"], "answer_hi": sug.get("answer_hi", ""),
+                    "faq_question": sug["faq_question"], "details_missing": sug.get("missing", ""),
+                    "extract_seconds": 0, "suggested": True}
+    await store.put_gap(gap)
+    events.publish("gap", gap=gap)
+    return gap["draft"]
+
+
 class ConfirmBody(BaseModel):
     faq_question: str
     answer_en: str
     answer_hi: str = ""
+    suggested: bool = False
 
 
 @app.post("/api/gaps/{gap_id}/confirm")
@@ -246,7 +279,9 @@ async def owner_confirm(gap_id: str, body: ConfirmBody, request: Request) -> dic
     fact = {
         "id": new_id(), "question": body.faq_question.strip(), "answer": body.answer_en.strip(),
         "answer_hi": body.answer_hi.strip(),
-        "source": "owner (typed)" if (gap.get("draft") or {}).get("typed") else "owner voice note", "status": "confirmed",
+        "source": ("owner (approved suggestion)" if body.suggested or (gap.get("draft") or {}).get("suggested")
+                   else "owner (typed)" if (gap.get("draft") or {}).get("typed") else "owner voice note"),
+        "status": "confirmed",
         "published": False, "gap_id": gap_id, "created_at": now(),
         "transcript": (gap.get("draft") or {}).get("transcript", ""),
     }
