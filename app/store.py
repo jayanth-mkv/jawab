@@ -160,7 +160,10 @@ class FirestoreStore:
         await self.calls_col.document(call["id"]).set(call)
 
     async def calls_of(self, caller_key: str, limit: int = 3) -> list[dict[str, Any]]:
-        docs = [d.to_dict() async for d in self.calls_col.where("caller_key", "==", caller_key).stream()]
+        from google.cloud.firestore_v1.base_query import FieldFilter
+
+        query = self.calls_col.where(filter=FieldFilter("caller_key", "==", caller_key))
+        docs = [d.to_dict() async for d in query.stream()]
         return sorted(docs, key=lambda c: c["created_at"], reverse=True)[:limit]
 
     async def clear(self) -> None:
