@@ -157,12 +157,13 @@ function draftForm(g) {
     <div class="fields">
       <label>FAQ question<input type="text" id="q-${g.id}" value="${esc(d.faq_question)}"></label>
       <label>Answer (English)<textarea id="en-${g.id}">${esc(d.answer_en)}</textarea></label>
-      <label>उत्तर (हिंदी)<textarea id="hi-${g.id}" lang="hi">${esc(d.answer_hi)}</textarea></label>
+      <label>उत्तर (हिंदी) <small class="muted">· made from the English when you confirm</small><textarea id="hi-${g.id}" lang="hi">${esc(d.answer_hi)}</textarea></label>
     </div>
     ${d.details_missing ? `<p class="muted" style="margin:10px 2px 0">Customers may also ask: ${esc(d.details_missing)}</p>` : ""}
     <label class="toggle"><span><b>Also put this on my website</b><small>Published as an FAQ, then checked live</small></span>
       <input type="checkbox" id="pub-${g.id}" checked><i></i></label>
     <button class="btn ink big wide" data-confirm="${g.id}">${I.check} Confirm and tell the customer</button>
+    <p class="fill-note" id="fill-${g.id}" hidden></p>
   </div>`;
 }
 
@@ -238,8 +239,12 @@ document.addEventListener("click", async (e) => {
   if (t.dataset.confirm) {
     const id = t.dataset.confirm; t.disabled = true; t.textContent = "Confirming…";
     const val = (p) => document.getElementById(`${p}-${id}`).value;
-    if (/\[[^\]]{1,60}\]/.test(val("en") + val("hi"))) {
-      alert("Fill in the [blanks] first."); t.disabled = false; t.innerHTML = `${I.check} Confirm and tell the customer`; return;
+    const blank = /\[[^\]]{1,60}\]/.exec(val("en"));
+    if (blank) {  // point at the blank instead of a pop-up
+      const en = document.getElementById(`en-${id}`), note = document.getElementById(`fill-${id}`);
+      en.focus(); en.setSelectionRange(blank.index, blank.index + blank[0].length); en.classList.add("needs");
+      note.textContent = `Type the ${blank[0].slice(1, -1)} in place of the highlighted ${blank[0]}, or just type it in the answer bar above.`;
+      note.hidden = false; t.disabled = false; t.innerHTML = `${I.check} Confirm and tell the customer`; return;
     }
     const alsoPublish = document.getElementById(`pub-${id}`).checked;
     try {

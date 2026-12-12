@@ -48,18 +48,28 @@ polite sentence that fits the question (e.g. "You can pack any items you wish in
 only if the recording is silent or unintelligible."""
 
 
+FILL_PROMPT = """
+The owner already has this draft answer with [blanks] for what only they know:
+  English: "{draft_en}"
+Their reply above fills in the blanks (it may be just a value, like "50 rupees"). Return the draft with the
+blanks replaced by what they said, keeping the rest of its wording, in both English and Hindi. If their
+reply is a whole new answer instead, use their answer. Never leave square brackets in the answer."""
+
+
 async def extract_fact(audio: bytes | None, mime_type: str, question: str, caller_words: str,
-                       text: str = "") -> tuple[ExtractedFact, float]:
-    """Owner's answer (a voice note, or typed text) -> structured bilingual fact."""
+                       text: str = "", draft_en: str = "") -> tuple[ExtractedFact, float]:
+    """Owner's answer (a voice note, or typed text) -> structured bilingual fact.
+
+    With draft_en (a suggested answer with [blanks]), the owner's words fill in the blanks."""
     t0 = time.perf_counter()
     answer_part = (types.Part.from_bytes(data=audio, mime_type=mime_type) if audio
                    else f"The owner typed this answer instead of recording a voice note (use it as the transcript): {text}")
+    prompt = EXTRACT_PROMPT.format(**PROFILE, question=question, caller_words=caller_words)
+    if draft_en:
+        prompt += FILL_PROMPT.format(draft_en=draft_en)
     resp = await client().aio.models.generate_content(
         model=config.TEXT_MODEL,
-        contents=[
-            answer_part,
-            EXTRACT_PROMPT.format(**PROFILE, question=question, caller_words=caller_words),
-        ],
+        contents=[answer_part, prompt],
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
             response_schema=ExtractedFact,
@@ -186,3 +196,14 @@ async def probe_ai_answer(question: str, our_url: str) -> ProbeResult:
         cited_our_page=any(host in s for s in sources),
         sources=sources[:8],
     )
+
+
+async def to_hindi(answer_en: str) -> str:
+    """The owner's English answer in natural Hindi (Devanagari), for callers who speak Hindi."""
+    resp = await client().aio.models.generate_content(
+        model=config.TEXT_MODEL,
+        contents=f"Translate this answer a shop owner gives a customer into natural, polite Hindi (Devanagari). "
+                 f"Keep numbers, prices and English product words as they are. Reply with the Hindi only.\n\n{answer_en}",
+        config=types.GenerateContentConfig(temperature=0),
+    )
+    return (resp.text or "").strip()

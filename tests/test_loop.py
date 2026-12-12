@@ -510,17 +510,43 @@ def test_pitch_page_fills_number_and_code_from_settings(client, monkeypatch):
     assert client.get("/pitch/qr-call.svg").status_code == 404
 
 
-def test_fill_in_suggestion_cannot_be_sent_with_blanks(client):
+def test_fill_in_suggestion_cannot_be_sent_with_blanks(client, monkeypatch):
     import asyncio
 
+    from app import main as m
+    from app.intelligence import ExtractedFact
+
+    seen = {}
+
+    async def fake_extract(audio, mime, question, caller_words, text="", draft_en=""):
+        seen["draft_en"] = draft_en
+        return ExtractedFact(transcript=text, answers_question=True, answer_en=draft_en.replace("[sizes]", text),
+                             answer_hi="साइज़: " + text, faq_question=question, details_missing=""), 0.1
+
+    async def fake_hindi(en):
+        return "हिंदी: " + en
+
+    monkeypatch.setattr(m, "extract_fact", fake_extract)
+    monkeypatch.setattr(m, "to_hindi", fake_hindi)
     gap = make_gap()
     gap["suggestion"] = {"coverage": "starter", "answer_en": "Yes, we make plywood boxes. Sizes: [sizes].",
-                         "answer_hi": "", "faq_question": "Do you make plywood boxes?", "missing": "", "fact_ids": [], "based_on": []}
+                         "answer_hi": "हाँ। साइज़: [साइज़]।", "faq_question": "Do you make plywood boxes?", "missing": "",
+                         "fact_ids": [], "based_on": []}
     asyncio.run(store.put_gap(gap))
     assert client.post(f"/api/gaps/{gap['id']}/suggestion", json={"send": True}).status_code == 409
     draft = client.post(f"/api/gaps/{gap['id']}/suggestion", json={"send": False}).json()
     assert "[sizes]" in draft["answer_en"] and draft["suggested"]
     r = client.post(f"/api/gaps/{gap['id']}/confirm", json={"faq_question": "Q", "answer_en": draft["answer_en"], "answer_hi": ""})
     assert r.status_code == 400
-    r = client.post(f"/api/gaps/{gap['id']}/confirm", json={"faq_question": "Q", "answer_en": "Yes. Sizes: 12x12 and 18x18 inches.", "answer_hi": ""})
-    assert r.status_code == 200
+    # Owner types just the missing bit in the answer bar: it fills the blank of the draft.
+    typed = client.post(f"/api/gaps/{gap['id']}/text", json={"text": "12x12 and 18x18 inches"}).json()
+    assert seen["draft_en"] == "Yes, we make plywood boxes. Sizes: [sizes]."
+    assert typed["answer_en"] == "Yes, we make plywood boxes. Sizes: 12x12 and 18x18 inches."
+    # English filled in by hand, Hindi still has its blank: the Hindi is made from the English.
+    gap2 = make_gap()
+    gap2["suggestion"] = dict(gap["suggestion"])
+    asyncio.run(store.put_gap(gap2))
+    client.post(f"/api/gaps/{gap2['id']}/suggestion", json={"send": False})
+    r = client.post(f"/api/gaps/{gap2['id']}/confirm", json={"faq_question": "Q", "answer_en": "Yes. Sizes: 12x12 inches.",
+                                                            "answer_hi": "हाँ। साइज़: [साइज़]।"})
+    assert r.status_code == 200 and r.json()["fact"]["answer_hi"] == "हिंदी: Yes. Sizes: 12x12 inches."

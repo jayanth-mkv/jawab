@@ -30,7 +30,7 @@ from app import business, config, events
 from app.agent import PromiseWatch, format_facts, root_agent
 from app.announce import announcement
 from app.business import PROFILE, seed
-from app.intelligence import extract_fact, probe_ai_answer
+from app.intelligence import extract_fact, probe_ai_answer, to_hindi
 from app.store import advance, new_id, now, store
 
 log = logging.getLogger("jawab")
@@ -285,7 +285,7 @@ async def owner_voice(gap_id: str, request: Request, audio: UploadFile = File(..
     if len(data) > 8_000_000:
         raise HTTPException(413, "voice note too long")
     mime = (audio.content_type or "audio/webm").split(";")[0]
-    fact, seconds = await extract_fact(data, mime, gap["question"], gap.get("caller_words", ""))
+    fact, seconds = await extract_fact(data, mime, gap["question"], gap.get("caller_words", ""), draft_en=open_blanks(gap))
     gap = await store.get_gap(gap_id) or gap  # re-read: the caller context may have landed meanwhile
     gap["draft"] = {**fact.model_dump(), "extract_seconds": round(seconds, 2)}
     await store.put_gap(gap)
@@ -307,7 +307,8 @@ async def owner_text(gap_id: str, body: TextAnswer, request: Request) -> dict:
     text = body.text.strip()[:1000]
     if not text:
         raise HTTPException(400, "answer is empty")
-    fact, seconds = await extract_fact(None, "", gap["question"], gap.get("caller_words", ""), text=text)
+    fact, seconds = await extract_fact(None, "", gap["question"], gap.get("caller_words", ""), text=text,
+                                       draft_en=open_blanks(gap))
     fact.transcript = text  # what the owner typed, word for word (the model sometimes echoes its prompt)
     if not fact.answer_en.strip():
         fact.answer_en, fact.answers_question = text, False
@@ -319,6 +320,14 @@ async def owner_text(gap_id: str, body: TextAnswer, request: Request) -> dict:
 
 
 BLANK = re.compile(r"\[[^\]]{1,60}\]")  # a [blank] the owner has not filled in yet
+
+
+def open_blanks(gap: dict) -> str:
+    """The English draft or suggestion the owner is filling in, if it still has [blanks]; else ''."""
+    for d in (gap.get("draft") or {}, gap.get("suggestion") or {}):
+        if BLANK.search(d.get("answer_en", "")):
+            return d["answer_en"]
+    return ""
 
 
 class SuggestionBody(BaseModel):
@@ -371,8 +380,16 @@ async def owner_confirm(gap_id: str, body: ConfirmBody, request: Request) -> dic
     gap = await store.get_gap(gap_id)
     if not gap:
         raise HTTPException(404, "gap not found")
-    if BLANK.search(body.answer_en) or BLANK.search(body.answer_hi):
+    if BLANK.search(body.answer_en):
         raise HTTPException(400, "Fill in the [blanks] before sending.")
+    draft_en = ((gap.get("draft") or {}).get("answer_en") or "").strip()
+    if body.answer_en.strip() and (BLANK.search(body.answer_hi) or not body.answer_hi.strip()
+                                   or (draft_en and body.answer_en.strip() != draft_en)):
+        try:  # the owner filled in or changed the English: the Hindi follows it
+            body.answer_hi = await to_hindi(body.answer_en.strip())
+        except Exception as exc:
+            log.warning("gap %s: no Hindi: %r", gap_id, exc)
+            body.answer_hi = "" if BLANK.search(body.answer_hi) else body.answer_hi
     fact = {
         "id": new_id(), "question": body.faq_question.strip(), "answer": body.answer_en.strip(),
         "answer_hi": body.answer_hi.strip(),

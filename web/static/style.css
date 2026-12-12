@@ -467,3 +467,5 @@ html.embed .sec:first-of-type { margin-top: 22px; }
 .sugg-wait { margin: 12px 0 0; font-size: 13.5px; color: var(--mute); display: flex; align-items: center; gap: 8px; }
 .sugg-wait .blink { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; }
 .sugg mark.blank { background: #FFE7B3; color: #7a4a00; border-radius: 5px; padding: 0 4px; font-weight: 700; }
+.fill-note { margin: 10px 2px 0; color: var(--red); font-weight: 600; font-size: 14px; }
+.draft textarea.needs { border-color: var(--red); box-shadow: 0 0 0 3px rgba(230,0,0,.12); }
