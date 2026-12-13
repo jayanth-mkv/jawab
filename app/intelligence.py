@@ -207,3 +207,30 @@ async def to_hindi(answer_en: str) -> str:
         config=types.GenerateContentConfig(temperature=0),
     )
     return (resp.text or "").strip()
+
+
+class SlotCheck(BaseModel):
+    ok: bool = Field(description="False only if the slot is clearly impossible: a closed day, outside the hours "
+                                 "in the facts, already past, or midnight (12 am) at a business closed then. "
+                                 "True if fine, or if the facts give no hours to check against.")
+    problem: str = Field(description="If not ok: the problem in one short English sentence, with the right hours "
+                                     "and the nearest slot that works (e.g. \"12 am is midnight; the clinic is "
+                                     "open 10am to 2pm and 5pm to 9pm, so 12 noon Monday works\"). Else empty.")
+    resolved: str = Field(description='The slot as an exact day, date and time, e.g. "Monday 14 December, 12 noon"; '
+                                      "for a date only, just the day and date. Empty if it can't be worked out.")
+
+
+async def check_slot(when: str, what: str, facts_text: str, now: str) -> SlotCheck:
+    """Is this booking or delivery slot one the business can keep? (Hours come from the confirmed facts.)"""
+    resp = await client().aio.models.generate_content(
+        model=config.TEXT_MODEL,
+        contents=f"""A caller of {PROFILE["name"]} ({PROFILE.get("kind", "business")}) wants: {what}
+Requested time: "{when}"
+Right now (India time): {now}
+The business's confirmed facts (hours and days are here):
+{facts_text}
+Check the requested time against the hours and days. Only flag what is clearly impossible.""",
+        config=types.GenerateContentConfig(response_mime_type="application/json", response_schema=SlotCheck,
+                                           temperature=0),
+    )
+    return resp.parsed if isinstance(resp.parsed, SlotCheck) else SlotCheck(**json.loads(resp.text))

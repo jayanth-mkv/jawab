@@ -612,3 +612,33 @@ def test_live_update_stream_ends_itself(client, monkeypatch):
     with client.stream("GET", "/api/events") as r:
         body = "".join(r.iter_text())
     assert '"type": "reconnect"' in body
+
+
+def test_impossible_slot_is_not_booked_until_the_caller_chooses_again(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    from app import agent
+    from app.intelligence import SlotCheck
+
+    async def fake_check(when, what, facts, now):
+        if "12 am" in when:
+            return SlotCheck(ok=False, problem="12 am is midnight; open 10am to 2pm and 5pm to 9pm.", resolved="")
+        return SlotCheck(ok=True, problem="", resolved="Monday 14 December, 12 noon")
+
+    monkeypatch.setattr(agent, "check_slot", fake_check)
+    monkeypatch.setattr(agent.announce, "prepare", lambda order: None)
+    ctx = SimpleNamespace(state={"call_id": "call-slot", "caller_number": "", "caller_key": "", "facts_text": "- hours"})
+    book = lambda when: asyncio.run(agent.save_order("Check-up", "", "tooth pain", "", when, "Rahul", "9800000001", ctx))  # noqa: E731
+    r = book("Monday 12 am")
+    assert r["status"] == "not_saved" and "midnight" in r["problem"]
+    r = book("Monday 12 pm")
+    assert r["status"] == "order_saved"
+    saved = [o for o in asyncio.run(store.list_orders()) if o["call_id"] == "call-slot"]
+    assert len(saved) == 1 and saved[0]["when"] == "Monday 14 December, 12 noon"
+
+
+def test_agent_knows_the_date():
+    from app.agent import now_ist
+
+    assert any(d in now_ist() for d in ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"))

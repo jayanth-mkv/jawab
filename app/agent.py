@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import time
 
 from google.adk.agents import Agent
 from google.adk.agents.readonly_context import ReadonlyContext
@@ -18,7 +19,7 @@ from google.genai import types
 
 from app import announce, config, events
 from app.business import PROFILE
-from app.intelligence import caller_context, suggest_answer
+from app.intelligence import caller_context, check_slot, suggest_answer
 from app.store import new_id, now, store
 
 log = logging.getLogger("jawab")
@@ -71,7 +72,12 @@ Taking an {order_noun} (or a quote request):
 - Names: if the caller already told you their name (or THIS CALLER gives it), that is the customer's (or
   patient's) name. Use it and don't ask for a name again, unless they said the booking is for someone else.
   The read-back lets them correct it.
-- Then read the {order_noun} back in one sentence and ask "Sahi hai?" / "Is that right?".
+- Check the date and time before the read-back, against the timings in the facts and RIGHT NOW below:
+  - a closed day, outside the hours, or already past: say so, give the hours, offer the nearest open slot;
+  - "12 am" or "raat 12" is midnight: ask if they meant 12 noon;
+  - a vague time ("morning", "after lunch") for an appointment: ask for a time within the hours.
+- Then read the {order_noun} back in one sentence with the exact day and date (e.g. "Monday 14 December,
+  12 noon") and ask "Sahi hai?" / "Is that right?".
 - When they confirm, call `save_order`. Only after it returns, tell them {owner_title}'s team will call back to {order_followup}.
 - Saving an {order_noun} never means agreeing to a price, discount, slot or term that is not in the facts:
   if they ask about one of those, follow the unknown-question steps above as well.
@@ -133,8 +139,15 @@ def format_facts(facts: list[dict]) -> str:
     return "\n".join(lines) or "- (none yet)"
 
 
+def now_ist() -> str:
+    """e.g. "Sunday 13 December 2026, 9:40 pm" (India time), so "tomorrow" and "Monday" mean something."""
+    t = time.gmtime(time.time() + 19800)
+    return time.strftime("%A %d %B %Y, ", t).replace(" 0", " ") + time.strftime("%I:%M %p", t).lstrip("0").lower()
+
+
 def instruction(ctx: ReadonlyContext) -> str:
     text = BASE_INSTRUCTION.format(**PROFILE, facts=ctx.state.get("facts_text", "- (none yet)"))
+    text += f"\nRIGHT NOW (India time): {now_ist()}. Work out \"tomorrow\", \"Monday\" and so on from this.\n"
     noun = PROFILE.get("order_noun", "order")
     number = ctx.state.get("caller_number", "")
     text += CALLER_KNOWN.format(number=number, order_noun=noun) if number else CALLER_WEB.format(order_noun=noun)
@@ -216,6 +229,20 @@ async def save_order(
         callback_number: The number to call them back on; empty if they refused.
     """
     call_id = tool_context.state.get("call_id", "")
+    if when.strip():  # safety net: never book a slot the business can't keep
+        try:
+            slot = await asyncio.wait_for(check_slot(when, details or item, tool_context.state.get("facts_text", ""),
+                                                     now_ist()), timeout=4)
+        except Exception as exc:  # slow or failed check: save anyway, never lose an order
+            log.warning("slot check skipped: %r", exc)
+            slot = None
+        if slot and not slot.ok and not tool_context.state.get("slot_warned"):
+            tool_context.state["slot_warned"] = True  # one warning per call; if they insist, it is saved
+            return {"status": "not_saved", "problem": slot.problem,
+                    "next": "Do not say it is saved. Tell the caller this problem in one short sentence, offer "
+                            "the nearest time that works, and call save_order again once they choose."}
+        if slot and slot.ok and slot.resolved:
+            when = slot.resolved  # e.g. "Monday 14 December, 12 noon": no "tomorrow" on the owner's screen
     order = {
         "id": new_id(), "call_id": call_id, "status": "new", "created_at": now(),
         "kind": PROFILE.get("order_noun", "order"),
