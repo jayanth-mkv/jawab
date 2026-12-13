@@ -600,3 +600,15 @@ def test_same_question_twice_on_one_call_makes_one_card():
     asyncio.run(store.put_gap(g))
     r4 = asyncio.run(report_unanswered_question("How much is courier in Indore?", "Courier kitna?", True, ctx))
     assert r4["status"] == "already_answered"  # answered already: still no second card
+
+
+def test_live_update_stream_ends_itself(client, monkeypatch):
+    """Cloud Run keeps a closed tab's stream open; each stream must end on its own and say reconnect."""
+    from app import main as m
+
+    monkeypatch.setattr(m, "STREAM_SECONDS", 0)
+    real_sleep = m.asyncio.sleep
+    monkeypatch.setattr(m.asyncio, "sleep", lambda s: real_sleep(0))
+    with client.stream("GET", "/api/events") as r:
+        body = "".join(r.iter_text())
+    assert '"type": "reconnect"' in body

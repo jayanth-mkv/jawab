@@ -225,7 +225,7 @@ resource "google_cloud_run_v2_service" "jawab" {
     service_account                  = google_service_account.runtime.email
     timeout                          = "3600s" # long-lived WebSocket voice sessions
     session_affinity                 = true
-    max_instance_request_concurrency = 40
+    max_instance_request_concurrency = 250 # each open page holds an idle live-update stream
 
     scaling {
       min_instance_count = 0

@@ -32,11 +32,16 @@ const Jawab = (() => {
   }
 
   function events(onMessage) {
-    let es;
+    // The server ends each stream after 2 minutes (so closed tabs don't hold a slot) and says
+    // "reconnect" first: open the next stream before closing this one, so no message is missed.
     const open = () => {
-      es = new EventSource(`/api/events?code=${encodeURIComponent(code())}`);
-      es.onmessage = (e) => { try { onMessage(JSON.parse(e.data)); } catch {} };
-      es.onerror = () => { es.close(); setTimeout(open, 2500); };
+      const es = new EventSource(`/api/events?code=${encodeURIComponent(code())}`);
+      es.onmessage = (e) => {
+        let m; try { m = JSON.parse(e.data); } catch { return; }
+        if (m.type === "reconnect") { if (!es.replaced) { es.replaced = true; open(); setTimeout(() => es.close(), 3000); } return; }
+        if (!es.replaced) try { onMessage(m); } catch {}  // the new stream has it: never handle a message twice
+      };
+      es.onerror = () => { es.close(); if (!es.replaced) { es.replaced = true; setTimeout(open, 1500); } };
     };
     open();
   }

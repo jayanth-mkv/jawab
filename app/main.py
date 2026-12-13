@@ -208,16 +208,27 @@ async def state(request: Request) -> dict:
             "metrics": metrics(gaps), "phone_line": config.PLIVO_NUMBER}
 
 
+STREAM_SECONDS = 120
+
+
 @app.get("/api/events")
 async def sse(request: Request) -> StreamingResponse:
     check_code(code_of(request))
     q = events.subscribe()
 
     async def stream():
+        # Cloud Run can keep the server side of a closed tab's stream open for up to an hour, and every
+        # open stream counts toward the instance's concurrency limit ("Rate exceeded"). So each stream
+        # ends itself after STREAM_SECONDS; the page opens a new one first (the "reconnect" message).
+        ends = time.monotonic() + STREAM_SECONDS
         try:
-            yield "retry: 2000\n\n"
+            yield "retry: 1000\n\n"
             while True:
                 if await request.is_disconnected():
+                    break
+                if time.monotonic() >= ends:
+                    yield 'data: {"type": "reconnect"}\n\n'
+                    await asyncio.sleep(5)  # the page's new stream is open by now
                     break
                 try:
                     msg = await asyncio.wait_for(q.get(), timeout=15)
