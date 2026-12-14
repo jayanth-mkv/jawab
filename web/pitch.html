@@ -226,6 +226,15 @@
   .econ h3 { font-size: 27px; margin-bottom: 22px; }
   .econ h3 small { font-weight: 600; color: var(--mute); font-size: 19px; }
   .chips3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; margin-top: 46px; }
+  .chips3.four { grid-template-columns: repeat(4, 1fr); gap: 18px; margin-top: 34px; }
+  .chips3.four b { font-size: 34px; } .chips3.four span { font-size: 18px; }
+  .engines { margin-top: 26px; display: grid; gap: 10px; }
+  .engines .row { display: grid; grid-template-columns: 250px 1fr 150px; align-items: center; gap: 14px; font-size: 19px; color: var(--sub); }
+  .engines .row b { color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; }
+  .engines .track { height: 16px; border-radius: 8px; background: #F2F3F6; position: relative; }
+  .engines .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 8px; }
+  .engines .fill.lo { background: #15161A; } .engines .fill.hi { background: repeating-linear-gradient(45deg, #15161A 0 6px, #8A90A0 6px 12px); opacity: .55; }
+  .engines .fill.red { background: var(--red); }
   .chips3 div { background: var(--tint); border-radius: 22px; padding: 22px 26px; }
   .chips3 b { font-size: 40px; color: var(--red); display: block; font-weight: 900; }
   .chips3 span { font-size: 20px; color: var(--sub); }
@@ -542,16 +551,21 @@
             <div><i style="background:#8A90A0"></i>Small Gemini model<b>₹0.15</b></div>
             <div><i style="background:#C9CDD6"></i>Server, Mumbai<b>₹0.07</b></div>
           </div>
+        </div>
+        <div class="engines">
+          <div class="row"><span>Today's demo: Gemini Live</span><div class="track"><div class="fill hi" style="width:100%"></div><div class="fill lo" style="width:66%"></div></div><b>₹3.10 to 4.70</b></div>
+          <div class="row"><span>Everyday engine (pilot)</span><div class="track"><div class="fill red" style="width:38.3%"></div></div><b>₹1.80</b></div>
         </div></div>
     </div>
-    <div class="chips3" data-depth="1.05">
+    <div class="chips3 four" data-depth="1.05">
       <div class="rise" style="--d:4"><b>≈ ₹2.90</b><span>for a full 1.5-minute call, WhatsApp summary included</span></div>
       <div class="rise" style="--d:5"><b>15%</b><span>margin even for the heaviest user (every minute + 300 extra calls)</span></div>
-      <div class="rise" style="--d:6"><b>₹0</b><span>to onboard and maintain. No staff in the loop</span></div>
+      <div class="rise" style="--d:6"><b>14 to 34%</b><span>margin on a normal month even on today's Gemini Live engine</span></div>
+      <div class="rise" style="--d:7"><b>₹0</b><span>to onboard and maintain. No staff in the loop</span></div>
     </div>
   </div>
-  <div class="src">Plivo and Sarvam published prices (Dec 2026); small-model cost estimated. The everyday engine starts with the pilot; today's demo runs on Gemini Live, our premium voice (measured ₹2.6 to 4.2 a minute, sold at 2.5× minutes).</div>
-  <aside class="note"><b>4:30 to 4:45</b> "On a typical month, half of the ₹1,999 is margin. A minute of call costs us a rupee eighty: speech, a small Gemini model, an Indian voice and the phone line. Even the heaviest user leaves fifteen percent, and setup and maintenance cost nothing, because no person is in the loop."</aside>
+  <div class="src">Plivo and Sarvam published prices (Dec 2026); small-model cost estimated. The everyday engine starts with the pilot; today's demo runs on Gemini Live, our premium voice (model measured ₹2.6 to 4.2 a minute on our test calls, plus phone line and server). Gemini Live margin: 250 minutes plus ₹543 fixed costs, against ₹1,999.</div>
+  <aside class="note"><b>4:30 to 4:45</b> "On a typical month, half of the ₹1,999 is margin. A minute of call costs us a rupee eighty: speech, a small Gemini model, an Indian voice and the phone line. Even the heaviest user leaves fifteen percent, and setup and maintenance cost nothing, because no person is in the loop. Today's demo runs on Gemini Live, about three to four and a half rupees a minute, and even that leaves a margin on a normal month."</aside>
 </section>
 
 <!-- 12 ROADMAP -->
