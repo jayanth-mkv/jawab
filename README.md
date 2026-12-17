@@ -1,4 +1,13 @@
-# Jawab — the voice agent that learns from every call it can't answer
+# Jawab: the all-in-one AI front office for small businesses
+
+One business number, and Jawab runs the whole front office:
+- **Calls:** answers every call at once, in Hindi and English, in under a second, on a real phone number.
+- **Orders and bookings:** takes them on the call, checks the slot, and announces each one out loud on the Jawab Box.
+- **Knowledge:** answers only from facts the owner confirmed. Anything new goes to the owner, and the answer comes back on the same call.
+- **Website, SEO and AEO:** every confirmed answer is published on the business website as structured FAQ data and checked live, so Google and AI search can find it.
+- **Customer memory:** remembers every caller, their orders and their questions.
+- **Owner app:** questions, suggested answers, orders and callbacks in one place, answered by voice or text.
+- **Callbacks:** if a caller hangs up, Jawab calls them back from the business number with the answer.
 
 **Build 2036 · Frontier 06: The Rise of New India (MSME digitization)**
 
